@@ -62,7 +62,7 @@ function abbrevHash(hash: string): string {
 
 export function getPromptSteps(
     payload: GitActionRequest,
-    ctx: { remotes: string[]; branchHead: string | null },
+    ctx: { remotes: string[]; branchHead: string | null; preferredPushRemote?: string | null },
 ): PromptStep[] | null {
     switch (payload.action) {
         case 'createBranch':
@@ -111,11 +111,14 @@ export function getPromptSteps(
                 danger: true,
             }];
         case 'pushBranch': {
-            const remoteFields: FormField[] = ctx.remotes.map((remote, index) => ({
+            const defaultRemote = ctx.preferredPushRemote && ctx.remotes.includes(ctx.preferredPushRemote)
+                ? ctx.preferredPushRemote
+                : ctx.remotes[0];
+            const remoteFields: FormField[] = ctx.remotes.map((remote) => ({
                 type: 'checkbox' as const,
                 id: `remote_${remote}`,
                 label: remote,
-                defaultValue: index === 0,
+                defaultValue: remote === defaultRemote,
             }));
             const fields: FormField[] = [
                 ...remoteFields,

@@ -20,6 +20,7 @@ interface PromptState {
 interface PromptContext {
     remotes: string[];
     branchHead: string | null;
+    preferredPushRemote?: string | null;
 }
 
 export function useGitActionPrompt(

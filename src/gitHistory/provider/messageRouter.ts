@@ -3,6 +3,7 @@ import type { PanelHandler } from './panelHandler';
 import type { CommitService } from '../service/commitService';
 import type { DevLogExportService, ExportDevLogPayload } from '../service/devLogExportService';
 import type { GitActions } from '../service/gitActions';
+import { upstreamPushTarget } from '../service/pushTarget';
 import { RepoFileWatcher } from '../service/repoFileWatcher';
 import type { RepoDiscovery } from '../service/repoDiscovery';
 import { getRelativeRepoPath } from '../util/repoPath';
@@ -410,12 +411,15 @@ export class MessageRouter {
 
     private async onPush(payload: { repo: string; branch: string; remote: string; remotes?: string[]; force?: boolean }): Promise<void> {
         const targets = payload.remotes?.length ? payload.remotes : (payload.remote ? [payload.remote] : []);
+        const pushConfig = await this.gitActions.readBranchPushConfig(payload.repo, payload.branch);
+        const upstreamTarget = upstreamPushTarget(targets, pushConfig);
         for (const remote of targets) {
             const error = await this.gitActions.pushCurrentBranch(
                 payload.repo,
                 payload.branch,
                 remote,
                 payload.force,
+                remote === upstreamTarget,
             );
             if (error) {
                 this.handler.emit('push', { error, cancelled: false });

@@ -132,6 +132,7 @@ function GitHistoryView({
     const [repo, setRepo] = useState('');
     const [branches, setBranches] = useState<string[]>([]);
     const [remotes, setRemotes] = useState<string[]>([]);
+    const [preferredPushRemote, setPreferredPushRemote] = useState<string | null>(null);
     const [stashes, setStashes] = useState<GitStash[]>([]);
     const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
     const [authors, setAuthors] = useState<string[]>([]);
@@ -233,9 +234,13 @@ function GitHistoryView({
     const promptAnchorRef = useRef<PopupAnchor | null>(null);
 
     const requestActionFromMenu = useCallback((action: GitActionRequest) => {
-        requestAction(action, { remotes, branchHead }, promptAnchorRef.current ?? undefined);
+        requestAction(
+            action,
+            { remotes, branchHead, preferredPushRemote },
+            promptAnchorRef.current ?? undefined,
+        );
         promptAnchorRef.current = null;
-    }, [requestAction, remotes, branchHead]);
+    }, [requestAction, remotes, branchHead, preferredPushRemote]);
 
     const menuContext = useMemo<MenuContext>(() => ({
         repo,
@@ -700,6 +705,7 @@ function GitHistoryView({
                 setBranches(info.branches);
                 setBranchHead(info.head);
                 setRemotes(info.remotes);
+                setPreferredPushRemote(info.preferredPushRemote ?? null);
                 setStashes(info.stashes);
                 stashesRef.current = info.stashes;
                 remotesRef.current = info.remotes;
@@ -1025,11 +1031,14 @@ function GitHistoryView({
             setError($t('git.noRemotes'));
             return;
         }
-        const remoteFields = remotes.map((remote, index) => ({
+        const defaultRemote = preferredPushRemote && remotes.includes(preferredPushRemote)
+            ? preferredPushRemote
+            : remotes[0];
+        const remoteFields = remotes.map((remote) => ({
             type: 'checkbox' as const,
             id: `remote_${remote}`,
             label: remote,
-            defaultValue: index === 0,
+            defaultValue: remote === defaultRemote,
         }));
         setToolbarPromptAnchor(anchorFromMouseEvent(event, true, true));
         setToolbarPromptKind('push');

@@ -1,6 +1,7 @@
 import { i18n } from '@/common/global';
 import type { GitActionPayload, GitActionResult } from '../types/gitActions';
 import { GitRepoCommands, type GitCommandResult } from '../service/gitRepoCommands';
+import { upstreamPushTarget } from '../service/pushTarget';
 
 const MUTATING_ACTIONS = new Set([
     'checkoutBranch', 'checkoutCommit', 'createBranch', 'deleteBranch', 'renameBranch',
@@ -68,9 +69,17 @@ export class GitActionHandler {
                 );
             case 'pushBranch': {
                 const targets = payload.remotes?.length ? payload.remotes : (payload.remote ? [payload.remote] : []);
+                const pushConfig = await this.commands.readBranchPushConfig(payload.repo, payload.branch);
+                const upstreamTarget = upstreamPushTarget(targets, pushConfig);
                 let warning: string | null = null;
                 for (const remote of targets) {
-                    const result = await this.commands.pushBranch(payload.repo, remote, payload.branch, true, payload.force);
+                    const result = await this.commands.pushBranch(
+                        payload.repo,
+                        remote,
+                        payload.branch,
+                        remote === upstreamTarget,
+                        payload.force,
+                    );
                     if (result.error) return result;
                     warning ??= result.warning;
                 }

@@ -4,6 +4,8 @@ import { i18n } from '@/common/global';
 import type { GitFileStatus } from '../types/git';
 import { UNCOMMITTED } from '../types/git';
 import type { GitExecutor } from './gitExecutor';
+import type { BranchPushConfig } from './pushTarget';
+import { readBranchPushConfig } from './pushTarget';
 
 const EMPTY_TREE_HASH = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
@@ -122,6 +124,10 @@ export class GitRepoCommands {
         if (options?.squash) args.push('--squash');
         args.push(remote, branchName);
         return this.run(args, repo);
+    }
+
+    async readBranchPushConfig(repo: string, branch: string | null): Promise<BranchPushConfig> {
+        return readBranchPushConfig(this.executor, repo, branch);
     }
 
     async pushBranch(

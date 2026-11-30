@@ -1,4 +1,6 @@
 import type { GitExecutor } from './gitExecutor';
+import type { BranchPushConfig } from './pushTarget';
+import { readBranchPushConfig } from './pushTarget';
 import type { GitRemoteDetail, RemoteActionPayload, RemoteActionResult, RemoteWebUrl } from '../types/repoConfig';
 
 export type { RemoteWebUrl };
@@ -154,18 +156,26 @@ export class GitActions {
         }
     }
 
+    async readBranchPushConfig(repo: string, branch: string | null): Promise<BranchPushConfig> {
+        return readBranchPushConfig(this.executor, repo, branch);
+    }
+
     async pushCurrentBranch(
         repo: string,
         branch: string,
         remote: string,
         force = false,
+        setUpstream = false,
     ): Promise<string | null> {
         try {
             const args = ['push'];
             if (force) {
                 args.push('--force-with-lease');
             }
-            args.push('-u', remote, branch);
+            if (setUpstream) {
+                args.push('-u');
+            }
+            args.push(remote, branch);
             await this.executor.spawn(args, repo, () => null);
             return null;
         } catch (e) {

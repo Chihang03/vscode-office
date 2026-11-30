@@ -50,6 +50,8 @@ export interface GitRepoInfo {
     branches: string[];
     head: string | null;
     remotes: string[];
+    /** Remote pre-selected when pushing, resolved from the repository's git config. */
+    preferredPushRemote?: string | null;
     stashes: GitStash[];
     authors: string[];
     hasRemoteUrl: boolean;

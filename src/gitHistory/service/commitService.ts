@@ -17,6 +17,7 @@ import type {
 import { i18n } from '@/common/global';
 import { UNCOMMITTED } from '../types/git';
 import type { GitExecutor } from './gitExecutor';
+import { preferredPushRemote, readBranchPushConfig } from './pushTarget';
 import {
     findConfiguredRemote,
     matchesRemoteBranchListPrefix,
@@ -50,10 +51,14 @@ export class CommitService {
             this.getBranches(repo, showRemoteBranches, hideRemotes),
             this.getRemotes(repo),
             showStashes ? this.getStashes(repo) : Promise.resolve([] as GitStash[]),
-        ]).then(([branchData, remotes, stashes]) => ({
+        ]).then(async ([branchData, remotes, stashes]) => ({
             branches: branchData.branches.map((branch) => normalizeGitBranchListName(branch, remotes)),
             head: branchData.head ? normalizeGitBranchListName(branchData.head, remotes) : branchData.head,
             remotes,
+            preferredPushRemote: preferredPushRemote(
+                remotes,
+                await readBranchPushConfig(this.executor, repo, branchData.head),
+            ),
             stashes,
             authors: [],
             hasRemoteUrl: false,
@@ -63,6 +68,7 @@ export class CommitService {
             branches: [],
             head: null,
             remotes: [],
+            preferredPushRemote: null,
             stashes: [],
             authors: [],
             hasRemoteUrl: false,
@@ -136,11 +142,15 @@ export class CommitService {
                     maxCommits,
                     showTags,
                     markOffCurrentBranch: branches === null || branches.length === 0,
-                }).then((commitData) => ({
+                }).then(async (commitData) => ({
                     repoInfo: {
                         branches: branchData.branches.map((branch) => normalizeGitBranchListName(branch, remotes)),
                         head: branchData.head ? normalizeGitBranchListName(branchData.head, remotes) : branchData.head,
                         remotes,
+                        preferredPushRemote: preferredPushRemote(
+                            remotes,
+                            await readBranchPushConfig(this.executor, repo, branchData.head),
+                        ),
                         stashes,
                         authors: [],
                         hasRemoteUrl: false,
@@ -155,6 +165,7 @@ export class CommitService {
                 branches: [],
                 head: null,
                 remotes: [],
+                preferredPushRemote: null,
                 stashes: [],
                 authors: [],
                 hasRemoteUrl: false,

@@ -71,6 +71,8 @@ export interface GitRepoInfo {
     readonly branches: ReadonlyArray<string>;
     readonly head: string | null;
     readonly remotes: ReadonlyArray<string>;
+    /** Remote that should be pre-selected when pushing, from the repository's own git config. */
+    readonly preferredPushRemote?: string | null;
     readonly stashes: ReadonlyArray<GitStash>;
     readonly authors: ReadonlyArray<string>;
     readonly hasRemoteUrl: boolean;
