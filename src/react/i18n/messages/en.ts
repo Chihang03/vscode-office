@@ -315,6 +315,7 @@ export default {
         pull: 'Pull',
         noRemoteUrlForRepo: 'No remote URL found for {repo}.',
         showingCommits: 'Showing {count} commits',
+        hashMatchesTruncated: ' · showing only the newest hash matches',
         fileHistoryLabel: 'File History:',
         checkedOutBranchTooltip: 'The branch "{branch}" is currently checked out at this commit.',
         checkedOutCommitTooltip: 'This commit is currently checked out.',

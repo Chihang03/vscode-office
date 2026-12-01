@@ -29,8 +29,13 @@ test('a term is treated as a possible hash only when git could resolve it', asyn
     assert.equal(normalizeHashQuery('  a26f28a  '), 'a26f28a');
     assert.equal(normalizeHashQuery(FULL), FULL);
     assert.equal(normalizeHashQuery('face'), 'face');
-    // too short for git to resolve, not hex, too long, or not a single token
-    assert.equal(normalizeHashQuery('abc'), null);
+    // three digits are enough: git resolves them, and the fan-out stays small
+    assert.equal(normalizeHashQuery('abc'), 'abc');
+    assert.equal(normalizeHashQuery('ADD'), 'add');
+    // two digits match a sixteenth of the repository, one digit git gets wrong
+    assert.equal(normalizeHashQuery('ab'), null);
+    assert.equal(normalizeHashQuery('a'), null);
+    // not hex, too long, or not a single token
     assert.equal(normalizeHashQuery('fix: add'), null);
     assert.equal(normalizeHashQuery('a26f28g'), null);
     assert.equal(normalizeHashQuery(FULL + '0'), null);

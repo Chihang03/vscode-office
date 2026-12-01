@@ -315,6 +315,7 @@ export default {
         pull: '拉取 (Pull)',
         noRemoteUrlForRepo: '未找到 {repo} 的远程地址。',
         showingCommits: '共显示 {count} 条提交',
+        hashMatchesTruncated: ' · 哈希前缀命中较多，仅显示其中最近的部分',
         fileHistoryLabel: '文件历史：',
         checkedOutBranchTooltip: '当前已检出分支 "{branch}" 位于此提交。',
         checkedOutCommitTooltip: '当前已检出此提交。',

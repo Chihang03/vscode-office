@@ -1653,6 +1653,11 @@ body[data-vscode-theme-id="One Dark Modern (Kieran Document Studio)"] .git-graph
     white-space: nowrap;
 }
 
+.git-graph-more-note {
+    color: var(--git-graph-muted);
+    opacity: 0.85;
+}
+
 .git-graph-bottom-bar {
     flex-shrink: 0;
     display: flex;

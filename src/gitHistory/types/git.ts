@@ -85,6 +85,7 @@ export interface GitCommitData {
     readonly head: string | null;
     readonly tags: ReadonlyArray<string>;
     readonly moreCommitsAvailable: boolean;
+    readonly hashMatchesTruncated?: boolean;
     readonly relPath?: string | null;
     readonly error: string | null;
 }

@@ -80,12 +80,20 @@ function countRealCommits(commits: ReadonlyArray<GitCommit>): number {
     return count;
 }
 
-function GitHistoryBottomBar({ commitCount = 0 }: { commitCount?: number }) {
+function GitHistoryBottomBar(
+    { commitCount = 0, hashMatchesTruncated = false }:
+    { commitCount?: number; hashMatchesTruncated?: boolean },
+) {
     return (
         <footer className={`git-graph-bottom-bar${commitCount > 0 ? ' has-more' : ''}`}>
             {commitCount > 0 && (
                 <span className="git-graph-more">
                     {$t('git.showingCommits', { count: commitCount })}
+                    {hashMatchesTruncated && (
+                        <span className="git-graph-more-note">
+                            {$t('git.hashMatchesTruncated')}
+                        </span>
+                    )}
                 </span>
             )}
             <div className="git-graph-bottom-bar-sponsor">
@@ -161,6 +169,7 @@ function GitHistoryView({
     const [warning, setWarning] = useState<string | null>(null);
     const [isExecutingAction, setIsExecutingAction] = useState(false);
     const [moreAvailable, setMoreAvailable] = useState(false);
+    const [hashMatchesTruncated, setHashMatchesTruncated] = useState(false);
     const [maxCommits, setMaxCommits] = useState(INITIAL_MAX_COMMITS);
     const [filePath, setFilePath] = useState<string | null>(null);
     const [fileName, setFileName] = useState<string | null>(null);
@@ -484,6 +493,7 @@ function GitHistoryView({
         setCommitDetails(null);
         setDetailsError(null);
         setMoreAvailable(false);
+        setHashMatchesTruncated(false);
         loadingMoreRef.current = false;
         resetMaxCommits();
     }, [clearSelection, resetMaxCommits]);
@@ -610,6 +620,7 @@ function GitHistoryView({
         commitsRef.current = data.commits;
         setCommitHead(data.head);
         setMoreAvailable(data.moreCommitsAvailable);
+        setHashMatchesTruncated(data.hashMatchesTruncated === true);
 
         const pendingHash = pendingCommitHashRef.current;
         if (pendingHash) {
@@ -1602,7 +1613,10 @@ function GitHistoryView({
                             setDetailsLoading(false);
                         }}
                     />
-                    <GitHistoryBottomBar commitCount={countRealCommits(commits)} />
+                    <GitHistoryBottomBar
+                        commitCount={countRealCommits(commits)}
+                        hashMatchesTruncated={hashMatchesTruncated}
+                    />
                 </div>
                 <SettingsWidget
                     open={settingsOpen}

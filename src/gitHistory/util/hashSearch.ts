@@ -2,8 +2,16 @@ import type { GitCommitRecord } from '../types/git';
 
 /**
  * A trimmed, lowercased search term matching this pattern may be an abbreviated
- * commit hash. Git itself requires at least 4 hexadecimal digits to resolve an
- * object name, and a full SHA-1 is 40 digits long.
+ * commit hash, and a full SHA-1 is 40 digits long.
+ *
+ * The lower bound is 3 rather than the 4 digits `git rev-parse --disambiguate`
+ * documents as its minimum: it resolves 3 and 2 digit prefixes just fine in
+ * practice, while a single digit returns plainly wrong results (a handful of
+ * objects, or none, where a sixteenth of the repository should match). 3 digits
+ * keep the fan-out at roughly one object per 4096, a handful even in a large
+ * repository; 2 digits would be 16 times that - thousands of commits in a big
+ * repository - which is browsing rather than searching, and nobody types two
+ * digits of a hash on purpose.
  *
  * The pattern is only a cheap gate deciding whether it is worth asking git to
  * resolve the term: the repository has the final say. Terms that merely look
@@ -11,11 +19,28 @@ import type { GitCommitRecord } from '../types/git';
  * results either way, because hash matches are added to those results instead of
  * replacing them.
  */
-const HASH_SEARCH_REGEXP = /^[0-9a-f]{4,40}$/;
+const HASH_SEARCH_REGEXP = /^[0-9a-f]{3,40}$/;
 const FULL_HASH_REGEXP = /^[0-9a-f]{40}$/;
 
-/** Upper bound on ambiguous short-prefix candidates resolved per search. */
+/**
+ * Upper bound on the commits a single hash prefix contributes to the results.
+ * They are the newest matches, and the view says so when there are more.
+ */
 export const MAX_HASH_SEARCH_MATCHES = 20;
+
+/**
+ * Upper bound on the objects of an ambiguous prefix handed to a single
+ * `git log` call, which keeps its command line well clear of the limit Windows
+ * puts on it. Objects of any type are counted here, and most of a repository's
+ * objects are blobs and trees rather than commits.
+ */
+export const MAX_HASH_SEARCH_CANDIDATES = 400;
+
+/**
+ * Upper bound on the commits whose file list is inspected in file history mode,
+ * where each one costs its own git call.
+ */
+export const MAX_HASH_SEARCH_PATH_CHECKS = 50;
 
 /**
  * Normalize a search term for hash lookup, or return null when it cannot name a

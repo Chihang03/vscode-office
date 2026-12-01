@@ -61,14 +61,37 @@ async function main() {
     const target = hashes[hashes.length - 1];
     const subject = git('log', '-1', '--format=%s', target);
 
-    for (const term of [target, target.slice(0, 7), target.slice(0, 8), target.slice(0, 10), target.slice(0, 7).toUpperCase()]) {
-        const { commits, error } = await service.getCommits(request({ searchValue: term }));
-        assert.equal(error, null, `search for ${term} failed: ${error}`);
-        const found = commits.find((commit) => commit.hash === target);
+    const terms = [
+        target,
+        target.slice(0, 10), target.slice(0, 8), target.slice(0, 7),
+        // short prefixes are usually ambiguous, which exercises --disambiguate
+        target.slice(0, 4), target.slice(0, 3),
+        target.slice(0, 7).toUpperCase(),
+    ];
+    for (const term of terms) {
+        const data = await service.getCommits(request({ searchValue: term }));
+        assert.equal(data.error, null, `search for ${term} failed: ${data.error}`);
+        const found = data.commits.find((commit) => commit.hash === target);
         assert.ok(found, `search for ${term} did not find ${target}`);
         assert.equal(found.message, subject);
-        console.log(`ok  ${term.padEnd(40)} -> ${target.slice(0, 8)} ${subject.slice(0, 48)}`);
+        const siblings = git('rev-list', '--all').split('\n').filter((h) => h.startsWith(term.toLowerCase())).length;
+        console.log(`ok  ${term.padEnd(40)} -> ${target.slice(0, 8)} (${siblings} commit(s) share this prefix)`);
     }
+
+    // The truncation flag reaches the view, and says nothing was cut here.
+    const flagged = await service.getCommits(request({ searchValue: target.slice(0, 3) }));
+    assert.equal(flagged.error, null);
+    assert.equal(flagged.hashMatchesTruncated, false);
+    console.log('ok  the truncation flag is reported and false for a small prefix match');
+
+    // Two digits are below the floor: no hash lookup, message search only.
+    const twoDigits = await service.getCommits(request({ searchValue: target.slice(0, 2) }));
+    assert.equal(twoDigits.error, null);
+    assert.ok(
+        !twoDigits.commits.some((commit) => commit.hash === target),
+        'a two digit term must not be resolved as a hash'
+    );
+    console.log('ok  a two digit term is left to the message search');
 
     // A term that cannot name an object falls back to the message search alone.
     const plain = await service.getCommits(request({ searchValue: 'zzz-no-such-commit-zzz' }));

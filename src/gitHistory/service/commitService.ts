@@ -19,7 +19,9 @@ import { UNCOMMITTED } from '../types/git';
 import type { GitExecutor } from './gitExecutor';
 import { preferredPushRemote, readBranchPushConfig } from './pushTarget';
 import {
+    MAX_HASH_SEARCH_CANDIDATES,
     MAX_HASH_SEARCH_MATCHES,
+    MAX_HASH_SEARCH_PATH_CHECKS,
     isFullHash,
     mergeHashSearchMatches,
     normalizeHashQuery,
@@ -99,10 +101,11 @@ export class CommitService {
             this.getRefs(repo, showRemoteBranches, hideRemotes).catch(
                 (errorMessage: string) => errorMessage
             ),
-        ]).then(([rawCommits, refDataOrError]) =>
+        ]).then(([log, refDataOrError]) =>
             this.assembleCommitData({
                 repo,
-                rawCommits,
+                rawCommits: log.commits,
+                hashMatchesTruncated: log.hashMatchesTruncated,
                 refDataOrError,
                 stashes,
                 remotes,
@@ -138,10 +141,11 @@ export class CommitService {
                 repo, branches, maxCommits + 1, showTags, showRemoteBranches,
                 includeCommitsMentionedByReflogs, onlyFollowFirstParent, commitOrdering,
                 remotes, hideRemotes, stashes, author, searchValue, relPath,
-            ).then((rawCommits) =>
+            ).then((log) =>
                 this.assembleCommitData({
                     repo,
-                    rawCommits,
+                    rawCommits: log.commits,
+                    hashMatchesTruncated: log.hashMatchesTruncated,
                     refDataOrError,
                     stashes,
                     remotes,
@@ -191,6 +195,7 @@ export class CommitService {
     private assembleCommitData(params: {
         repo: string;
         rawCommits: GitCommitRecord[];
+        hashMatchesTruncated?: boolean;
         refDataOrError: GitRefData | string;
         stashes: ReadonlyArray<GitStash>;
         remotes: ReadonlyArray<string>;
@@ -201,6 +206,7 @@ export class CommitService {
         const {
             repo,
             rawCommits,
+            hashMatchesTruncated = false,
             refDataOrError,
             stashes,
             remotes,
@@ -340,6 +346,7 @@ export class CommitService {
                 head: refData.head,
                 tags: [...new Set(refData.tags.map((t) => t.name))],
                 moreCommitsAvailable,
+                hashMatchesTruncated,
                 error: null,
             }));
         };
@@ -427,7 +434,7 @@ export class CommitService {
         author?: string,
         searchValue?: string,
         relPath?: string
-    ): Promise<GitCommitRecord[]> {
+    ): Promise<{ commits: GitCommitRecord[]; hashMatchesTruncated: boolean }> {
         const args = [
             '-c', 'log.showSignature=false', 'log',
             '--max-count=' + num,
@@ -454,46 +461,82 @@ export class CommitService {
         const commits = await this.executor.spawn(
             args, repo, (stdout) => parseCommitRecords(stdout)
         );
-        if (!searchValue) return commits;
+        if (!searchValue) return { commits, hashMatchesTruncated: false };
 
         // `git log --grep` only matches commit messages, so a pasted commit hash
         // would otherwise find nothing. Resolve the term against the object
         // database as well and merge any commit it names into the results.
-        const hashes = await this.resolveSearchHashes(repo, searchValue);
-        if (hashes.length === 0) return commits;
-        const hashCommits = await this.getCommitRecordsByHashes(repo, hashes, relPath);
-        return mergeHashSearchMatches(commits, hashCommits, num, new Set(hashes));
+        const { commits: hashCommits, truncated } = await this.searchHashMatches(repo, searchValue, relPath);
+        if (hashCommits.length === 0) return { commits, hashMatchesTruncated: false };
+        return {
+            commits: mergeHashSearchMatches(
+                commits, hashCommits, num, new Set(hashCommits.map((commit) => commit.hash))
+            ),
+            hashMatchesTruncated: truncated,
+        };
     }
 
     /**
-     * Resolve a search term to the full hashes of the commits it names, or an
-     * empty list when the term does not name a commit in this repository.
+     * Find the commits a search term names, newest first, or none when the term
+     * does not name a commit in this repository. `truncated` says that the
+     * prefix matched more commits than are reported.
      */
-    private async resolveSearchHashes(repo: string, searchValue: string): Promise<string[]> {
+    private async searchHashMatches(
+        repo: string,
+        searchValue: string,
+        relPath?: string,
+    ): Promise<{ commits: GitCommitRecord[]; truncated: boolean }> {
         const query = normalizeHashQuery(searchValue);
-        if (query === null) return [];
+        if (query === null) return { commits: [], truncated: false };
 
+        let truncated = false;
+        let candidates: string[];
         const unique = await this.verifyCommitHash(repo, query);
-        if (unique !== null) return [unique];
-        // A full hash that did not resolve above names no commit here, and an
-        // ambiguous prefix is only possible while it is shorter than a full hash.
-        if (isFullHash(query)) return [];
+        if (unique !== null) {
+            candidates = [unique];
+        } else if (isFullHash(query)) {
+            // A full hash that did not resolve above names no commit here, and an
+            // ambiguous prefix is only possible while it is shorter than that.
+            return { commits: [], truncated: false };
+        } else {
+            const objects = await this.disambiguateHashPrefix(repo, query);
+            truncated = objects.length > MAX_HASH_SEARCH_CANDIDATES;
+            candidates = objects.slice(0, MAX_HASH_SEARCH_CANDIDATES);
+        }
+        if (candidates.length === 0) return { commits: [], truncated };
 
-        const candidates = await this.executor.spawn(
+        // A prefix also matches trees, blobs and tags; `log --no-walk` reports
+        // the commits among them, newest first, and silently drops the rest.
+        let records = await this.getCommitRecordsByHashes(repo, candidates);
+
+        if (relPath) {
+            // In file history mode a hash match must still touch the tracked
+            // file, otherwise it does not belong in that list. `log --no-walk`
+            // ignores pathspecs, so test each commit separately.
+            if (records.length > MAX_HASH_SEARCH_PATH_CHECKS) {
+                records = records.slice(0, MAX_HASH_SEARCH_PATH_CHECKS);
+                truncated = true;
+            }
+            const touching = await Promise.all(
+                records.map((record) => this.commitTouchesPath(repo, record.hash, relPath))
+            );
+            records = records.filter((_, index) => touching[index]);
+        }
+
+        if (records.length > MAX_HASH_SEARCH_MATCHES) {
+            return { commits: records.slice(0, MAX_HASH_SEARCH_MATCHES), truncated: true };
+        }
+        return { commits: records, truncated };
+    }
+
+    private disambiguateHashPrefix(repo: string, query: string): Promise<string[]> {
+        return this.executor.spawn(
             ['rev-parse', '--disambiguate=' + query],
             repo,
             (stdout) => stdout.split(EOL_REGEX)
                 .map((line) => line.trim())
                 .filter((line) => isFullHash(line)),
         ).catch(() => [] as string[]);
-
-        const hashes: string[] = [];
-        for (const candidate of candidates.slice(0, MAX_HASH_SEARCH_MATCHES)) {
-            // Prefixes may also match trees, blobs or tags; keep only commits.
-            const resolved = await this.verifyCommitHash(repo, candidate);
-            if (resolved !== null && !hashes.includes(resolved)) hashes.push(resolved);
-        }
-        return hashes;
     }
 
     private verifyCommitHash(repo: string, rev: string): Promise<string | null> {
@@ -504,29 +547,17 @@ export class CommitService {
         ).then((hash) => (isFullHash(hash) ? hash : null)).catch(() => null);
     }
 
-    private async getCommitRecordsByHashes(
+    private getCommitRecordsByHashes(
         repo: string,
         hashes: ReadonlyArray<string>,
-        relPath?: string,
     ): Promise<GitCommitRecord[]> {
-        let wanted = hashes;
-        if (relPath) {
-            // In file history mode a hash match must still touch the tracked
-            // file, otherwise it does not belong in that list. `log --no-walk`
-            // ignores pathspecs, so test each commit separately.
-            const touching = await Promise.all(
-                hashes.map((hash) => this.commitTouchesPath(repo, hash, relPath))
-            );
-            wanted = hashes.filter((_, index) => touching[index]);
-        }
-        if (wanted.length === 0) return [];
-
+        if (hashes.length === 0) return Promise.resolve([]);
         return this.executor.spawn(
             [
                 '-c', 'log.showSignature=false', 'log',
                 '--no-walk',
                 '--format=' + this.gitFormatLog,
-                ...wanted,
+                ...hashes,
                 '--',
             ],
             repo,

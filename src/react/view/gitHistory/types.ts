@@ -64,6 +64,7 @@ export interface GitCommitData {
     head: string | null;
     tags: string[];
     moreCommitsAvailable: boolean;
+    hashMatchesTruncated?: boolean;
     relPath?: string | null;
     error: string | null;
 }
