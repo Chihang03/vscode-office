@@ -9,6 +9,7 @@ import RemoteFormDialog from './components/RemoteFormDialog';
 import type { DevLogTemplate } from './util/devLogRenderer';
 import { useGitActionPrompt } from './hooks/useGitActionPrompt';
 import { useSplitViewLayout } from './hooks/useSplitViewLayout';
+import { useViewDensity } from './hooks/useViewDensity';
 import type { PromptStep, GitActionRequest, PromptSubmitValue } from './util/gitActionPromptFlow';
 import { buildCheckoutStateUpdate } from './util/checkoutState';
 import Toolbar from './components/Toolbar';
@@ -125,6 +126,7 @@ function GitHistoryView({
     onToggleColorMode: () => void;
 }) {
     const { graphConfig, antTheme, cssVars } = useGitHistoryTheme(colorMode);
+    const density = useViewDensity(viewRef);
     const splitView = useSplitViewLayout(
         (getConfigs()?.gitHistoryInit as GitHistoryInitPayload | undefined)?.viewColumn,
     );
@@ -1489,7 +1491,12 @@ function GitHistoryView({
 
     return (
         <ConfigProvider theme={antTheme}>
-        <div ref={viewRef} className={`git-graph${colorMode === 'light' ? ' git-graph-light' : ''}`} style={themeStyle(cssVars)}>
+        <div
+            ref={viewRef}
+            className={`git-graph${colorMode === 'light' ? ' git-graph-light' : ''}`}
+            data-density={density}
+            style={themeStyle(cssVars)}
+        >
             {filePath && (
                 <div className="git-graph-file-banner" title={relPath ?? filePath}>
                     <span className="codicon codicon-file" aria-hidden />
@@ -1569,6 +1576,7 @@ function GitHistoryView({
                                 findMatchIndex={findMatchIndex}
                                 rowHeight={ROW_HEIGHT}
                                 graphConfig={graphConfig}
+                                density={density}
                                 fileHistoryMode={Boolean(relPath) || Boolean(searchValue.trim()) || Boolean(selectedAuthor)}
                                 dimOffCurrentBranch={selectedBranch === null}
                                 onSelect={handleSelectCommit}

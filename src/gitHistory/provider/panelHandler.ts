@@ -1,9 +1,20 @@
 import { SimpleEventEmitter } from '../../common/simpleEventEmitter';
-import { WebviewPanel } from 'vscode';
+import { WebviewPanel, WebviewView } from 'vscode';
+
+/**
+ * The git history webview runs either as an editor panel or as a view in the
+ * source control sidebar. Both expose the same messaging surface; only the
+ * editor panel can be revealed in a view column.
+ */
+export type GitHistoryWebviewHost = WebviewPanel | WebviewView;
+
+export function isWebviewPanelHost(host: GitHistoryWebviewHost): host is WebviewPanel {
+    return 'reveal' in host && typeof (host as WebviewPanel).reveal === 'function';
+}
 
 export class PanelHandler {
     constructor(
-        public readonly panel: WebviewPanel,
+        public readonly panel: GitHistoryWebviewHost,
         private readonly eventEmitter: SimpleEventEmitter
     ) { }
 
@@ -25,7 +36,7 @@ export class PanelHandler {
         return this;
     }
 
-    static bind(panel: WebviewPanel): PanelHandler {
+    static bind(panel: GitHistoryWebviewHost): PanelHandler {
         const eventEmitter = new SimpleEventEmitter();
         panel.onDidDispose(() => eventEmitter.emit('dispose'));
         panel.webview.onDidReceiveMessage((message: { type: string; content?: unknown }) => {

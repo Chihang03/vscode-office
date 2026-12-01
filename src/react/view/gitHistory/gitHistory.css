@@ -929,30 +929,71 @@ body[data-vscode-theme-id="One Dark Modern (Kieran Document Studio)"] .git-graph
     flex-shrink: 0;
 }
 
-@media (max-width: 900px) {
-    .col-hash {
-        display: none;
-    }
+/*
+ * Column ladder by measured view width (see useViewDensity): the view is shown
+ * in a full editor tab, in a narrow editor split beside a file, and as a view in
+ * the source control sidebar, so the breakpoints follow the view itself rather
+ * than the window. Narrow and below keep graph + message + short hash, with the
+ * author and the commit time riding along on the message row.
+ */
+.git-graph[data-density='medium'] .col-date {
+    width: 130px;
 }
 
-@media (max-width: 700px) {
-    .col-date {
-        width: 130px;
-    }
-
-    .col-author {
-        width: 70px;
-    }
+.git-graph[data-density='medium'] .col-author {
+    width: 70px;
 }
 
-@media (max-width: 480px) {
-    .col-date {
-        display: none;
-    }
+.git-graph[data-density='narrow'] .col-date,
+.git-graph[data-density='narrow'] .col-author,
+.git-graph[data-density='compact'] .col-date,
+.git-graph[data-density='compact'] .col-author {
+    display: none;
+}
 
-    .col-author {
-        width: 70px;
-    }
+.git-graph[data-density='narrow'] .col-desc,
+.git-graph[data-density='compact'] .col-desc {
+    /* Without this the message column forces the whole table to scroll. */
+    min-width: 0;
+}
+
+.git-graph[data-density='compact'] .col-hash {
+    width: 58px;
+}
+
+.git-graph-row-meta {
+    margin-left: auto;
+    padding-left: 8px;
+    flex-shrink: 0;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--git-graph-muted);
+    font-size: 0.92em;
+}
+
+.git-graph-row.selected .git-graph-row-meta,
+.git-graph-row.multi-selected .git-graph-row-meta {
+    color: inherit;
+    opacity: 0.85;
+}
+
+/* The filter dropdowns drop their labels and the search box takes its own row. */
+.git-graph[data-density='narrow'] .vscode-dropdown-label,
+.git-graph[data-density='compact'] .vscode-dropdown-label {
+    display: none;
+}
+
+.git-graph[data-density='compact'] .git-graph-toolbar {
+    gap: 4px 6px;
+    padding: 3px 6px;
+}
+
+.git-graph[data-density='compact'] .git-graph-toolbar-search {
+    flex-basis: 100%;
+    max-width: none;
+    min-width: 0;
 }
 
 .git-graph-message {

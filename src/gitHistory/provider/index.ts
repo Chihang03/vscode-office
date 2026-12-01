@@ -10,6 +10,7 @@ import { GitActionHandler } from './gitActionHandler';
 import { GitHistoryPanel, GIT_HISTORY_VIEW_TYPE } from './gitHistoryPanel';
 import type { GitHistoryPanelContext } from './gitHistoryPanelContext';
 import { GitHistoryPanelSerializer } from './gitHistoryPanelSerializer';
+import { GitHistoryScmViewProvider, GIT_HISTORY_SCM_VIEW_TYPE } from './gitHistoryScmViewProvider';
 import {
     buildPanelContextFromCommandArg,
     resolvePreferredRepo,
@@ -224,6 +225,15 @@ export async function activateGitHistory(context: vscode.ExtensionContext): Prom
         vscode.window.registerWebviewPanelSerializer(
             GIT_HISTORY_VIEW_TYPE,
             new GitHistoryPanelSerializer(context, commitService, repoDiscovery, gitActions, gitActionHandler, devLogExportService)
+        ),
+        vscode.window.registerWebviewViewProvider(
+            GIT_HISTORY_SCM_VIEW_TYPE,
+            new GitHistoryScmViewProvider(
+                context, commitService, repoDiscovery, gitActions, gitActionHandler, devLogExportService,
+            ),
+            // The view keeps its commits and scroll position while collapsed or
+            // while another view in the sidebar is in front.
+            { webviewOptions: { retainContextWhenHidden: true } },
         )
     );
 }

@@ -2,7 +2,7 @@
 	"name": "kieran-document-studio",
 	"displayName": "Kieran Document Studio（文档工作台）",
 	"description": "Kieran Dai 独立维护的社区 fork：在 VS Code 中查看办公文档、编辑 Markdown，并浏览 Git 历史。",
-	"version": "0.1.17",
+	"version": "0.1.18",
 	"publisher": "chihang03",
 	"icon": "image/kieran-document-studio.png",
 	"engines": {
@@ -306,6 +306,18 @@
 				"when": "editorTextFocus && editorLangId == 'http' && !kieranDocumentStudio.extensionHost.web"
 			}
 		],
+		"views": {
+			"scm": [
+				{
+					"id": "kieranDocumentStudio.gitHistoryScmView",
+					"name": "%view.gitHistoryScmView.name%",
+					"type": "webview",
+					"icon": "image/git-history-dark.svg",
+					"contextualTitle": "%view.gitHistoryScmView.name%",
+					"when": "scmProvider == git && config.kieran-document-studio.gitHistory.scmView && !kieranDocumentStudio.extensionHost.web"
+				}
+			]
+		},
 		"menus": {
 			"scm/title": [
 				{
@@ -682,6 +694,11 @@
 						"type": "boolean",
 						"default": false,
 						"description": "%config.gitHistory.quickSyncButton.description%"
+					},
+					"kieran-document-studio.gitHistory.scmView": {
+						"type": "boolean",
+						"default": false,
+						"description": "%config.gitHistory.scmView.description%"
 					}
 				}
 			},

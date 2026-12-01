@@ -33,6 +33,8 @@
 	"command.gitHistory.quickSync": "Git: Quick Sync",
 	"config.gitHistory.title": "Git History",
 	"config.gitHistory.quickSyncButton.description": "Show Quick Sync button in Source Control (Git) title toolbar.",
+	"config.gitHistory.scmView.description": "Show the Git history graph as a view in the Source Control sidebar. VS Code cannot hide its own Source Control Graph view, so hide that one yourself if you do not want both.",
+	"view.gitHistoryScmView.name": "Git History Graph",
 	"ext.html.noFile": "No HTML file to preview.",
 	"ext.markdown.exportStart": "Starting export markdown to $1.",
 	"ext.markdown.exportSuccess": "Export markdown to $1 success!",

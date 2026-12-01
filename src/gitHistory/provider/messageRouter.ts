@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { isWebviewPanelHost } from './panelHandler';
 import type { PanelHandler } from './panelHandler';
 import type { CommitService } from '../service/commitService';
 import type { DevLogExportService, ExportDevLogPayload } from '../service/devLogExportService';
@@ -110,10 +111,14 @@ export class MessageRouter {
                 }
             }))
             .on('editorLayoutSingle', this.wrapHandler(() => {
-                this.handler.panel.reveal(
-                    this.handler.panel.viewColumn ?? vscode.ViewColumn.Active,
-                    false,
-                );
+                const host = this.handler.panel;
+                if (!isWebviewPanelHost(host)) {
+                    // In the source control sidebar there is no editor group to
+                    // collapse, so the button opens the full view instead.
+                    void vscode.commands.executeCommand('kieranDocumentStudio.gitHistory.view');
+                    return;
+                }
+                host.reveal(host.viewColumn ?? vscode.ViewColumn.Active, false);
                 void vscode.commands.executeCommand('workbench.action.editorLayoutSingle');
             }))
             .on('loadDevLogStats', this.wrapHandler(async (content) => {

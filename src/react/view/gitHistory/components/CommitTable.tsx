@@ -5,6 +5,8 @@ import { $t } from '../../../i18n/i18nConfig';
 import type { GitCommit, GitCommitRemote } from '../types';
 import type { GraphConfig } from '../graph/layoutEngine';
 import { computeGraphLayout } from '../graph/layoutEngine';
+import type { GitHistoryDensity } from '../util/viewDensity';
+import { GRAPH_WIDTH_BUDGET, laneSpacingForBudget } from '../util/viewDensity';
 import {
     getCheckedOutBranchLabel,
     isActiveBranchRef,
@@ -20,6 +22,7 @@ const { Text } = Typography;
 
 const UNCOMMITTED = '*';
 
+
 export type RefContextType = 'head' | 'tag' | 'remote' | 'stash';
 
 interface CommitTableProps {
@@ -31,6 +34,7 @@ interface CommitTableProps {
     findMatchIndex: number | null;
     rowHeight: number;
     graphConfig: GraphConfig;
+    density?: GitHistoryDensity;
     fileHistoryMode?: boolean;
     dimOffCurrentBranch?: boolean;
     onSelect: (index: number, event?: MouseEvent) => void;
@@ -210,7 +214,8 @@ function CommitHeadDot({
 
 export default function CommitTable({
     commits, branchHead, commitHead, selectedIndices, focusIndex, findMatchIndex, rowHeight, graphConfig,
-    fileHistoryMode = false, dimOffCurrentBranch = false, onSelect, onRowContextMenu, onRefContextMenu,
+    density = 'wide', fileHistoryMode = false, dimOffCurrentBranch = false,
+    onSelect, onRowContextMenu, onRefContextMenu,
 }: CommitTableProps) {
     const multiSelect = selectedIndices.size > 1;
     const [renderTime] = useState(() => Date.now());
@@ -221,18 +226,37 @@ export default function CommitTable({
         }
         return dates;
     }, [commits, renderTime]);
-    const layout = useMemo(
-        () => computeGraphLayout(
-            commits,
-            commitHead,
-            rowHeight,
-            graphConfig,
-            false,
-            fileHistoryMode,
-            false,
-        ),
-        [commits, commitHead, rowHeight, graphConfig, fileHistoryMode],
+    // Lay the graph out once with the configured lane spacing, then, if it would
+    // crowd out the commit messages, again with the lanes squeezed to fit the
+    // budget for this width. Squeezing keeps every lane visible, where clipping
+    // the column would hide whole branches.
+    const { layout, laneSpacing } = useMemo(
+        () => {
+            const build = (laneX: number) => computeGraphLayout(
+                commits,
+                commitHead,
+                rowHeight,
+                laneX === graphConfig.grid.x
+                    ? graphConfig
+                    : { ...graphConfig, grid: { ...graphConfig.grid, x: laneX } },
+                false,
+                fileHistoryMode,
+                false,
+            );
+
+            const { offsetX, x } = graphConfig.grid;
+            const base = build(x);
+            const laneX = laneSpacingForBudget(base.width, x, offsetX, GRAPH_WIDTH_BUDGET[density]);
+            if (laneX >= x) {
+                return { layout: base, laneSpacing: x };
+            }
+            return { layout: build(laneX), laneSpacing: laneX };
+        },
+        [commits, commitHead, rowHeight, graphConfig, fileHistoryMode, density],
     );
+    // Below these widths the date and author columns are dropped, so their
+    // content rides along on the message row instead.
+    const inlineMeta = density === 'narrow' || density === 'compact';
 
     return (
         <div className="git-graph-table-wrapper">
@@ -240,6 +264,7 @@ export default function CommitTable({
                 <div className="git-graph-graph-header">{$t('git.graph')}</div>
                 <GraphSvg
                     layout={layout}
+                    laneSpacing={laneSpacing}
                     selectedIndices={selectedIndices}
                     focusIndex={focusIndex}
                     onSelect={onSelect}
@@ -297,6 +322,16 @@ export default function CommitTable({
                                     onRefContextMenu={onRefContextMenu}
                                 />
                                 <Text ellipsis className={`git-graph-message${commit.hash === UNCOMMITTED ? ' git-graph-message-uncommitted' : ''}`}>{commit.message}</Text>
+                                {inlineMeta && commit.hash !== UNCOMMITTED && (
+                                    <span
+                                        className="git-graph-row-meta"
+                                        title={`${commit.author} \u00b7 ${formattedDates[index]}`}
+                                    >
+                                        {density === 'compact'
+                                            ? formattedDates[index]
+                                            : `${commit.author} \u00b7 ${formattedDates[index]}`}
+                                    </span>
+                                )}
                             </span>
                             <span className="col-date">
                                 <Text ellipsis className="git-graph-muted">{formattedDates[index]}</Text>
