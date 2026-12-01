@@ -1,3 +1,9 @@
+# 0.1.19 2026-12-01
+
+- 修复 0.1.18 引入的 Git 历史打开后黑屏：响应式布局的 `useViewDensity(viewRef)` 被放在了 `viewRef` 声明之前，构成暂时性死区（TDZ），每次渲染都抛 `ReferenceError: Cannot access 'viewRef' before initialization`，导致整棵 React 组件树卸载、webview 变成空白。
+- 新增 `npm run typecheck:view`（`tsconfig.view.json`）对 webview（React）源码做类型检查：此前 `tsconfig.json` 把 `src/react` 整个排除在外，而 `vite build` 只做转译不检查类型，所以上述错误在构建和打包阶段都不会被发现。该检查目前对 Git 历史前端为零错误，并已验证能报出此类错误（`TS2448: Block-scoped variable used before its declaration`）。
+- 为使上述检查通过，修正 `ToolbarTooltip` 的 `children` 类型标注（`ReactElement<Record<string, unknown>>`），`cloneElement` 传入 `title` / `aria-label` 不再报重载不匹配。
+
 # 0.1.18 2026-12-01
 
 - Git 历史视图改为按**自身实测宽度**自适应布局（此前只有基于窗口的媒体查询）：视图在完整编辑器标签页、文件历史的窄分栏、以及被拖到侧栏或底部面板时都会切换到对应档位，通过 `ResizeObserver` 观测视图根元素，共 wide / medium / narrow / compact 四档（900 / 700 / 480px）。

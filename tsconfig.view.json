@@ -1,0 +1,32 @@
+{
+	"//": "Type checks the webview (React) sources, which tsconfig.json excludes and `vite build` only transpiles. Run with: npm run typecheck:view",
+	"compilerOptions": {
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"target": "es2020",
+		"jsx": "react-jsx",
+		"lib": [
+			"es2020",
+			"dom",
+			"dom.iterable"
+		],
+		"noEmit": true,
+		"skipLibCheck": true,
+		"resolveJsonModule": true,
+		"allowImportingTsExtensions": true,
+		"allowUmdGlobalAccess": true,
+		"esModuleInterop": true,
+		"types": [
+			"vite/client"
+		],
+		"strict": false,
+		"paths": {
+			"@/*": [
+				"./src/*"
+			]
+		}
+	},
+	"include": [
+		"src/react/view/gitHistory"
+	]
+}

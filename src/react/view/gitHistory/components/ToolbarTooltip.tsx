@@ -14,7 +14,7 @@ const SHOW_DELAY_MS = 250;
 
 interface ToolbarTooltipProps {
     content?: ReactNode;
-    children: ReactElement;
+    children: ReactElement<Record<string, unknown>>;
     wrap?: boolean;
     pinOnClick?: boolean;
 }

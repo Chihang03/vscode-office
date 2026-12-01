@@ -126,7 +126,6 @@ function GitHistoryView({
     onToggleColorMode: () => void;
 }) {
     const { graphConfig, antTheme, cssVars } = useGitHistoryTheme(colorMode);
-    const density = useViewDensity(viewRef);
     const splitView = useSplitViewLayout(
         (getConfigs()?.gitHistoryInit as GitHistoryInitPayload | undefined)?.viewColumn,
     );
@@ -190,6 +189,9 @@ function GitHistoryView({
     });
     const contentRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<HTMLDivElement>(null);
+    // Must stay after viewRef: reading it earlier is a temporal dead zone error
+    // that throws on every render.
+    const density = useViewDensity(viewRef);
     const bodyRef = useRef<HTMLDivElement>(null);
     const settingsOpenRef = useRef(settingsOpen);
     const { menu, showMenu, closeMenu } = useContextMenu();
