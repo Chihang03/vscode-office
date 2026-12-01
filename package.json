@@ -2,7 +2,7 @@
 	"name": "kieran-document-studio",
 	"displayName": "Kieran Document Studio（文档工作台）",
 	"description": "Kieran Dai 独立维护的社区 fork：在 VS Code 中查看办公文档、编辑 Markdown，并浏览 Git 历史。",
-	"version": "0.1.16",
+	"version": "0.1.17",
 	"publisher": "chihang03",
 	"icon": "image/kieran-document-studio.png",
 	"engines": {
@@ -909,6 +909,7 @@
 		"test:audio": "node --test test/audio/*.test.cjs",
 		"test:audio:smoke": "node test/audio/audio.smoke.cjs",
 		"test:git": "node --test test/git/*.test.cjs",
+		"test:git:smoke": "node test/git/hash-search.smoke.cjs",
 		"test:drawio": "node --test test/drawio/*.test.cjs",
 		"test:drawio:smoke": "node test/drawio/editor.smoke.cjs",
 		"test:mermaid": "node --test test/mermaid/*.test.cjs",

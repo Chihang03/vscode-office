@@ -26,6 +26,13 @@ export function findCommitMatches(
         return { indices: [], error: message };
     }
 
+    // Plain text that could be an abbreviated hash matches any commit whose hash
+    // starts with it, whatever length was pasted: the UI shows 7, 8 and 10 digit
+    // abbreviations in different places.
+    const hashPrefix = !useRegex && /^[0-9a-fA-F]{1,40}$/.test(query)
+        ? query.toLowerCase()
+        : null;
+
     const indices: number[] = [];
     for (let i = 0; i < commits.length; i++) {
         const commit = commits[i];
@@ -33,7 +40,7 @@ export function findCommitMatches(
             pattern.test(commit.message)
             || pattern.test(commit.author)
             || pattern.test(commit.hash)
-            || pattern.test(commit.hash.substring(0, 7))
+            || (hashPrefix !== null && commit.hash.toLowerCase().startsWith(hashPrefix))
         )) {
             indices.push(i);
             continue;

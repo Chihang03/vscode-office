@@ -19,6 +19,12 @@ import { UNCOMMITTED } from '../types/git';
 import type { GitExecutor } from './gitExecutor';
 import { preferredPushRemote, readBranchPushConfig } from './pushTarget';
 import {
+    MAX_HASH_SEARCH_MATCHES,
+    isFullHash,
+    mergeHashSearchMatches,
+    normalizeHashQuery,
+} from '../util/hashSearch';
+import {
     findConfiguredRemote,
     matchesRemoteBranchListPrefix,
     matchesRemoteRefPrefix,
@@ -406,7 +412,7 @@ export class CommitService {
         }));
     }
 
-    private getLog(
+    private async getLog(
         repo: string,
         branches: ReadonlyArray<string> | null,
         num: number,
@@ -445,23 +451,101 @@ export class CommitService {
             args.push('--follow', relPath);
         }
 
-        return this.executor.spawn(args, repo, (stdout) => {
-            const lines = stdout.split(EOL_REGEX);
-            const commits: GitCommitRecord[] = [];
-            for (let i = 0; i < lines.length - 1; i++) {
-                const line = lines[i].split(GIT_LOG_SEPARATOR);
-                if (line.length !== 6) break;
-                commits.push({
-                    hash: line[0],
-                    parents: line[1] !== '' ? line[1].split(' ') : [],
-                    author: line[2],
-                    email: line[3],
-                    date: parseInt(line[4]),
-                    message: line[5],
-                });
-            }
-            return commits;
-        });
+        const commits = await this.executor.spawn(
+            args, repo, (stdout) => parseCommitRecords(stdout)
+        );
+        if (!searchValue) return commits;
+
+        // `git log --grep` only matches commit messages, so a pasted commit hash
+        // would otherwise find nothing. Resolve the term against the object
+        // database as well and merge any commit it names into the results.
+        const hashes = await this.resolveSearchHashes(repo, searchValue);
+        if (hashes.length === 0) return commits;
+        const hashCommits = await this.getCommitRecordsByHashes(repo, hashes, relPath);
+        return mergeHashSearchMatches(commits, hashCommits, num, new Set(hashes));
+    }
+
+    /**
+     * Resolve a search term to the full hashes of the commits it names, or an
+     * empty list when the term does not name a commit in this repository.
+     */
+    private async resolveSearchHashes(repo: string, searchValue: string): Promise<string[]> {
+        const query = normalizeHashQuery(searchValue);
+        if (query === null) return [];
+
+        const unique = await this.verifyCommitHash(repo, query);
+        if (unique !== null) return [unique];
+        // A full hash that did not resolve above names no commit here, and an
+        // ambiguous prefix is only possible while it is shorter than a full hash.
+        if (isFullHash(query)) return [];
+
+        const candidates = await this.executor.spawn(
+            ['rev-parse', '--disambiguate=' + query],
+            repo,
+            (stdout) => stdout.split(EOL_REGEX)
+                .map((line) => line.trim())
+                .filter((line) => isFullHash(line)),
+        ).catch(() => [] as string[]);
+
+        const hashes: string[] = [];
+        for (const candidate of candidates.slice(0, MAX_HASH_SEARCH_MATCHES)) {
+            // Prefixes may also match trees, blobs or tags; keep only commits.
+            const resolved = await this.verifyCommitHash(repo, candidate);
+            if (resolved !== null && !hashes.includes(resolved)) hashes.push(resolved);
+        }
+        return hashes;
+    }
+
+    private verifyCommitHash(repo: string, rev: string): Promise<string | null> {
+        return this.executor.spawn(
+            ['rev-parse', '--verify', '--quiet', rev + '^{commit}'],
+            repo,
+            (stdout) => stdout.trim(),
+        ).then((hash) => (isFullHash(hash) ? hash : null)).catch(() => null);
+    }
+
+    private async getCommitRecordsByHashes(
+        repo: string,
+        hashes: ReadonlyArray<string>,
+        relPath?: string,
+    ): Promise<GitCommitRecord[]> {
+        let wanted = hashes;
+        if (relPath) {
+            // In file history mode a hash match must still touch the tracked
+            // file, otherwise it does not belong in that list. `log --no-walk`
+            // ignores pathspecs, so test each commit separately.
+            const touching = await Promise.all(
+                hashes.map((hash) => this.commitTouchesPath(repo, hash, relPath))
+            );
+            wanted = hashes.filter((_, index) => touching[index]);
+        }
+        if (wanted.length === 0) return [];
+
+        return this.executor.spawn(
+            [
+                '-c', 'log.showSignature=false', 'log',
+                '--no-walk',
+                '--format=' + this.gitFormatLog,
+                ...wanted,
+                '--',
+            ],
+            repo,
+            (stdout) => parseCommitRecords(stdout),
+        ).catch(() => []);
+    }
+
+    private commitTouchesPath(repo: string, hash: string, relPath: string): Promise<boolean> {
+        return this.executor.spawn(
+            [
+                'diff-tree', '--no-commit-id', '--name-only', '-r',
+                // -m --first-parent reports the mainline changes of a merge
+                // commit, --root the files added by an initial commit.
+                '-m', '--first-parent', '--root',
+                hash, '--', relPath,
+            ],
+            repo,
+            (stdout) => stdout.trim().length > 0,
+        ).catch(() => false);
     }
 
     private getRefs(
@@ -940,4 +1024,22 @@ function buildRenamePathAliases(oldFilePath: string, newFilePath: string): strin
         ].filter(Boolean).join('/'));
     }
     return aliases;
+}
+
+function parseCommitRecords(stdout: string): GitCommitRecord[] {
+    const lines = stdout.split(EOL_REGEX);
+    const commits: GitCommitRecord[] = [];
+    for (let i = 0; i < lines.length - 1; i++) {
+        const line = lines[i].split(GIT_LOG_SEPARATOR);
+        if (line.length !== 6) break;
+        commits.push({
+            hash: line[0],
+            parents: line[1] !== '' ? line[1].split(' ') : [],
+            author: line[2],
+            email: line[3],
+            date: parseInt(line[4]),
+            message: line[5],
+        });
+    }
+    return commits;
 }

@@ -292,7 +292,7 @@ export default {
         optional: '可选',
         commit: '提交',
         branch: '分支',
-        searchPlaceholder: '按回车搜索提交',
+        searchPlaceholder: '按回车搜索提交信息或哈希',
         repoLabel: '仓库：',
         filterRepos: '筛选仓库...',
         branchLabel: '分支：',

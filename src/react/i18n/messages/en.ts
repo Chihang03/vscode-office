@@ -292,7 +292,7 @@ export default {
         optional: 'Optional',
         commit: 'commit',
         branch: 'branch',
-        searchPlaceholder: 'Enter to search commit',
+        searchPlaceholder: 'Enter to search message or hash',
         repoLabel: 'Repo:',
         filterRepos: 'Filter repositories...',
         branchLabel: 'Branch:',
