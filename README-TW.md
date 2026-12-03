@@ -11,12 +11,14 @@
 
 本擴充功能支援在 VS Code 中預覽以下常見的辦公檔案格式：
 
-- Excel: `.xls`、`.xlsx`、`.xlsm`、`.csv`、`.ods`
+- Excel: `.xls`、`.xlsx`、`.xlsm`、`.csv`、`.tsv`、`.ods`
 - Word: `.docx`、`.dotx`
 - PowerPoint: `.pptx`、`.pptm`
 - PDF 與電子書: `.pdf`、`.epub`
 - HEIC/TIFF: `.heic`、`.heif`、`.tiff`
 - 設計檔案: `.psd`、`.xmind`、`.icns`、`.svg`
+- Draw.io: `.drawio`、`.dio`、`.drawio.svg`、`.drawio.png`
+- 音訊: `.wav`、`.mp3`、`.flac`、`.ogg`、`.opus`、`.m4a`、`.aac`、`.aiff`、`.webm`
 - 字型: `.ttf`、`.otf`、`.woff`、`.woff2`
 - Markdown: `.md`、`.markdown`
 - HTML: `.html`、`.htm`
@@ -30,10 +32,16 @@ CSV、TSV、Excel 和 ODS 表格開啟後，會按內容自動適配目前工作
 
 Kieran Document Studio 內建完整的 Git 歷史工作區，讓你無需離開 VS Code 即可瀏覽儲存庫。可從原始碼控制檢視、編輯器標題列、編輯器右鍵選單或檔案總管右鍵選單開啟。
 
+頂部搜尋框可依提交訊息或雜湊（至少 3 位）尋找；工具列可將開發日誌（時間線、報告或分支圖快照）匯出為 PNG、PDF 或 Markdown。開啟 `kieran-document-studio.gitHistory.scmView`（預設關閉）後，還可在原始碼控制側欄中顯示歷史圖譜。
+
 
 ## Markdown
 
 整合 Markdown 所見即所得編輯器。
+
+懸停在 Mermaid 圖表上，點擊 **視覺化編輯圖表**，可在畫布中新增、刪除和修改流程圖節點與連線，切換形狀、箭頭、文字、顏色、線寬及版面方向。點擊 **連接** 後依序選擇兩個節點，或從一個節點拖到另一個節點，即可建立連線。屬性欄支援新建、重新命名、刪除子圖分組和調整成員，刪除分組會保留其中的節點。選擇圖形可定位原始碼，在原始碼中移動游標也可定位對應圖形。
+
+面板提供獨立的草稿復原／重做、原始碼編輯和即時預覽；**套用** 將結果寫回原來的標準 `mermaid` 程式碼區塊，隨後可透過文件復原還原，**取消** 捨棄草稿。視覺化操作涵蓋 `flowchart` / `graph` 的常用節點、鏈式連線、分組及樣式；複雜語法與其他圖種繼續使用原始碼編輯和預覽。文字、形狀、連線及樣式修改盡量局部寫回，分組成員調整會重組節點和連線宣告，保留註解、設定和樣式定義。版面由 Mermaid 自動計算。若原程式碼區塊已改變，會提示保留草稿並重新開啟。
 
 如需使用 VS Code 原生 Markdown 編輯器，請在 `settings.json` 中新增以下設定：
 

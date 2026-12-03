@@ -11,12 +11,14 @@
 
 本扩展支持在 VS Code 中预览以下常见的办公文件格式：
 
-- Excel: `.xls`、`.xlsx`、`.xlsm`、`.csv`、`.ods`
+- Excel: `.xls`、`.xlsx`、`.xlsm`、`.csv`、`.tsv`、`.ods`
 - Word: `.docx`、`.dotx`
 - PowerPoint: `.pptx`、`.pptm`
 - PDF 与电子书: `.pdf`、`.epub`
 - HEIC/TIFF: `.heic`、`.heif`、`.tiff`
 - 设计文件: `.psd`、`.xmind`、`.icns`、`.svg`
+- Draw.io: `.drawio`、`.dio`、`.drawio.svg`、`.drawio.png`
+- 音频: `.wav`、`.mp3`、`.flac`、`.ogg`、`.opus`、`.m4a`、`.aac`、`.aiff`、`.webm`
 - 字体: `.ttf`、`.otf`、`.woff`、`.woff2`
 - Markdown: `.md`、`.markdown`
 - HTML: `.html`、`.htm`
@@ -29,6 +31,8 @@ CSV、TSV、Excel 和 ODS 表格打开后，会按内容自动适配当前工作
 ## Git 历史
 
 Kieran Document Studio 内置完整的 Git 历史工作区，让你无需离开 VS Code 即可浏览仓库。可从源代码管理视图、编辑器标题栏、编辑器右键菜单或文件资源管理器右键菜单打开。
+
+顶部搜索框可按提交信息或哈希（至少 3 位）查找；工具栏可将开发日志（时间线、报告或分支图快照）导出为 PNG、PDF 或 Markdown。开启 `kieran-document-studio.gitHistory.scmView`（默认关闭）后，还可在源代码管理侧栏中显示历史图谱。
 
 
 ## Markdown

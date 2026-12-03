@@ -11,12 +11,14 @@ The independent extension ID is **`chihang03.kieran-document-studio`**, starting
 
 This extension lets you preview and edit common office and design files directly in VS Code.
 
-- Excel: `.xls`, `.xlsx`, `.xlsm`, `.csv`, `.ods`
+- Excel: `.xls`, `.xlsx`, `.xlsm`, `.csv`, `.tsv`, `.ods`
 - Word: `.docx`, `.dotx`
 - PowerPoint: `.pptx`, `.pptm`
 - PDF & eBook: `.pdf`, `.epub`
 - HEIC/TIFF: `.heic`, `.heif`, `.tiff`
 - Design: `.psd`, `.xmind`, `.icns`, `.svg`
+- Draw.io: `.drawio`, `.dio`, `.drawio.svg`, `.drawio.png`
+- Audio: `.wav`, `.mp3`, `.flac`, `.ogg`, `.opus`, `.m4a`, `.aac`, `.aiff`, `.webm`
 - Font: `.ttf`, `.otf`, `.woff`, `.woff2`
 - Markdown: `.md`, `.markdown`
 - HTML: `.html`, `.htm`
@@ -29,6 +31,8 @@ CSV, TSV, Excel, and ODS columns automatically fit their contents when the curre
 ## Git History
 
 Kieran Document Studio includes a full Git History workspace for exploring repositories without leaving VS Code. Open it from the Source Control view, the editor title bar, the editor context menu, or the file explorer context menu.
+
+Search by commit message or hash (at least 3 hex digits). The toolbar exports a dev log (timeline, report or graph snapshot) as PNG, PDF or Markdown. Enable `kieran-document-studio.gitHistory.scmView` (off by default) to also show the graph in the Source Control sidebar.
 
 
 ## Markdown
