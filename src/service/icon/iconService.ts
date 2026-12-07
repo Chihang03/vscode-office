@@ -50,9 +50,13 @@ export class IconService {
         return vscode.Uri.joinPath(extensionResource(context, 'icons'), iconFile);
     }
 
+    getIconBaseUrl(context: vscode.ExtensionContext, webview: vscode.Webview): string {
+        return webview.asWebviewUri(extensionResource(context, 'icons')).toString();
+    }
+
     getWebviewConfig(context: vscode.ExtensionContext, webview: vscode.Webview): WebviewIconConfig {
         return {
-            iconBaseUrl: webview.asWebviewUri(extensionResource(context, 'icons')).toString(),
+            iconBaseUrl: this.getIconBaseUrl(context, webview),
             maps: this.getMaps(),
         };
     }

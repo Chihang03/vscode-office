@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { getConfigs } from '../../util/vscodeConfig';
 
 interface IconMaps {
@@ -10,12 +11,83 @@ interface IconMaps {
     defaultFolderExpandedIcon: string;
 }
 
-function getIconMaps(): IconMaps | null {
+let cachedMaps: IconMaps | null = null;
+let loadPromise: Promise<IconMaps | null> | null = null;
+let mapsVersion = 0;
+const listeners = new Set<() => void>();
+
+function notifyListeners(): void {
+    mapsVersion += 1;
+    for (const listener of listeners) {
+        listener();
+    }
+}
+
+function subscribe(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
+}
+
+function getSnapshot(): number {
+    return mapsVersion;
+}
+
+export function ensureIconMapsLoaded(): Promise<IconMaps | null> {
+    if (cachedMaps) {
+        return Promise.resolve(cachedMaps);
+    }
     const configs = getConfigs();
-    if (!configs?.iconBaseUrl || !configs?.maps) {
+    if (configs?.maps) {
+        cachedMaps = configs.maps as IconMaps;
+        return Promise.resolve(cachedMaps);
+    }
+    const url = configs?.iconMapsUrl as string | undefined;
+    if (!url) {
+        return Promise.resolve(null);
+    }
+    if (!loadPromise) {
+        loadPromise = fetch(url)
+            .then((res) => (res.ok ? (res.json() as Promise<IconMaps>) : null))
+            .then((maps) => {
+                if (maps) {
+                    cachedMaps = maps;
+                    notifyListeners();
+                }
+                return maps;
+            })
+            .catch(() => {
+                loadPromise = null;
+                return null;
+            });
+    }
+    return loadPromise;
+}
+
+export function useIconMapsReady(): number {
+    if (!cachedMaps) {
+        void ensureIconMapsLoaded();
+    }
+    return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+function getIconMaps(): IconMaps | null {
+    if (cachedMaps) {
+        return cachedMaps;
+    }
+    const configs = getConfigs();
+    if (!configs?.iconBaseUrl) {
         return null;
     }
-    return configs.maps as IconMaps;
+    if (configs.maps) {
+        cachedMaps = configs.maps as IconMaps;
+        return cachedMaps;
+    }
+    if (configs.iconMapsUrl) {
+        void ensureIconMapsLoaded();
+    }
+    return null;
 }
 
 function basename(filePath: string): string {

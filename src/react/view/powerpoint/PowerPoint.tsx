@@ -64,14 +64,25 @@ function getStageTransform(zoom: number, pan: { x: number; y: number }) {
     return `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`;
 }
 
-async function generateThumbnails(viewer: PPTXViewer, count: number): Promise<string[]> {
+async function generateThumbnails(
+    viewer: PPTXViewer,
+    count: number,
+    isCancelled: () => boolean,
+    onProgress?: (urls: string[]) => void,
+): Promise<string[]> {
     const offscreen = document.createElement('canvas');
     offscreen.width = THUMB_WIDTH;
     offscreen.height = THUMB_HEIGHT;
     const urls: string[] = [];
     for (let i = 0; i < count; i++) {
+        if (isCancelled()) return urls;
         await viewer.renderSlide(i, offscreen);
         urls.push(offscreen.toDataURL('image/jpeg', 0.85));
+        if (onProgress && ((i + 1) % 3 === 0 || i === count - 1)) {
+            onProgress([...urls]);
+        }
+        // Yield to the main thread so slide clicks and zoom stay responsive.
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
     return urls;
 }
@@ -93,6 +104,11 @@ export default function PowerPoint() {
     const [thumbsLoading, setThumbsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [currentIndex, setCurrentIndex] = useState(0);
+    const currentIndexRef = useRef(0);
+    const loadSessionRef = useRef(0);
+    useEffect(() => {
+        currentIndexRef.current = currentIndex;
+    }, [currentIndex]);
     const [slideCount, setSlideCount] = useState(0);
     const [thumbnails, setThumbnails] = useState<string[]>([]);
     const [zoom, setZoom] = useState(1);
@@ -224,13 +240,27 @@ export default function PowerPoint() {
             setSlideCount(count);
             setCurrentIndex(activeIndex);
 
+            const sessionId = ++loadSessionRef.current;
             setThumbsLoading(true);
-            const urls = await generateThumbnails(viewer, count);
+            const urls = await generateThumbnails(
+                viewer,
+                count,
+                () => loadSessionRef.current !== sessionId,
+                (partial) => {
+                    if (loadSessionRef.current === sessionId) {
+                        setThumbnails(partial);
+                    }
+                },
+            );
+            if (loadSessionRef.current !== sessionId) {
+                return;
+            }
             setThumbnails(urls);
+            const targetIndex = Math.min(Math.max(0, currentIndexRef.current), Math.max(0, count - 1));
             applyCanvasSize(canvas, wrap.clientWidth, wrap.clientHeight);
-            await viewer.goToSlide(activeIndex, canvas);
+            await viewer.goToSlide(targetIndex, canvas);
             await viewer.render(canvas);
-            setCurrentIndex(activeIndex);
+            setCurrentIndex(targetIndex);
         } catch (e) {
             setError(e instanceof Error ? e.message : 'Failed to load presentation');
             setLoading(false);
@@ -240,11 +270,13 @@ export default function PowerPoint() {
     }, [resetView]);
 
     useEffect(() => {
+        const sessionRef = loadSessionRef;
         handler.on('open', (payload) => {
             loadPresentation(payload);
         }).emit('init');
 
         return () => {
+            sessionRef.current++;
             viewerRef.current?.destroy();
         };
     }, [loadPresentation]);

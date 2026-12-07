@@ -19,9 +19,11 @@ import { activateGitHistory } from './gitHistory/provider';
 import { IconService } from './service/icon/iconService';
 
 export async function activate(context: vscode.ExtensionContext) {
-	await Global.init(context);
+	await Promise.all([
+		Global.init(context),
+		IconService.getInstance().init(context),
+	]);
 	TelemetryService.init(context);
-	await IconService.getInstance().init(context);
 	activateHttp(context);
 	activateYaml(context);
 	activateXml(context);

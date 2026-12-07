@@ -996,6 +996,18 @@ body[data-vscode-theme-id="One Dark Modern (Kieran Document Studio)"] .git-graph
     min-width: 0;
 }
 
+.git-graph-ellipsis {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+.col-desc > .git-graph-message.git-graph-ellipsis {
+    flex: 1 1 auto;
+}
+
 .git-graph-message {
     color: inherit !important;
 }

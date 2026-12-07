@@ -35,6 +35,8 @@ import {
 } from '../util/remoteRefNames';
 
 const GIT_LOG_SEPARATOR = '---GIT_LOG_SEPARATOR---';
+const GIT_COMMIT_DETAILS_END = '\x1e---GIT_COMMIT_DETAILS_END---\x1e';
+const MAX_COMMIT_DETAILS_CACHE = 200;
 const EOL_REGEX = /\r\n|\r|\n/;
 const INVALID_BRANCH_REGEXP = /^\(.* .*\)$/;
 const REMOTE_HEAD_BRANCH_REGEXP = /\/HEAD$/;
@@ -46,6 +48,8 @@ export class CommitService {
         '%H', '%P', '%aN', '%aE', '%at', '%cN', '%cE', '%ct', '%G?', '%GS', '%GK', '%B',
     ].join(GIT_LOG_SEPARATOR);
     private readonly gitFormatStash = `%H${GIT_LOG_SEPARATOR}%gD${GIT_LOG_SEPARATOR}%P${GIT_LOG_SEPARATOR}%aN${GIT_LOG_SEPARATOR}%aE${GIT_LOG_SEPARATOR}%at${GIT_LOG_SEPARATOR}%s`;
+    private readonly commitDetailsCache = new Map<string, GitCommitDetails>();
+    private readonly commitDetailsInFlight = new Map<string, Promise<GitCommitDetailsData>>();
 
     constructor(private readonly executor: GitExecutor) { }
 
@@ -128,6 +132,7 @@ export class CommitService {
             branches, maxCommits, showTags, includeCommitsMentionedByReflogs,
             onlyFollowFirstParent, commitOrdering, author, searchValue, relPath,
         } = request;
+        const markOffCurrentBranch = branches === null || branches.length === 0;
 
         return Promise.all([
             this.getBranches(repo, showRemoteBranches, hideRemotes),
@@ -136,12 +141,22 @@ export class CommitService {
             this.getRefs(repo, showRemoteBranches, hideRemotes).catch(
                 (errorMessage: string) => errorMessage
             ),
-        ]).then(([branchData, remotes, stashes, refDataOrError]) =>
-            this.getLog(
+        ]).then(([branchData, remotes, stashes, refDataOrError]) => {
+            const refHead = typeof refDataOrError === 'string' ? null : refDataOrError.head;
+            const logPromise = this.getLog(
                 repo, branches, maxCommits + 1, showTags, showRemoteBranches,
                 includeCommitsMentionedByReflogs, onlyFollowFirstParent, commitOrdering,
                 remotes, hideRemotes, stashes, author, searchValue, relPath,
-            ).then((log) =>
+            );
+            const pushConfigPromise = readBranchPushConfig(this.executor, repo, branchData.head);
+            const prefetchedUncommittedPromise = refHead !== null
+                ? this.getUncommittedChanges(repo)
+                : null;
+            const prefetchedAncestorsPromise = markOffCurrentBranch && refHead !== null
+                ? this.getAncestorHashes(repo, refHead)
+                : null;
+
+            return Promise.all([logPromise, pushConfigPromise]).then(([log, pushConfig]) =>
                 this.assembleCommitData({
                     repo,
                     rawCommits: log.commits,
@@ -151,16 +166,15 @@ export class CommitService {
                     remotes,
                     maxCommits,
                     showTags,
-                    markOffCurrentBranch: branches === null || branches.length === 0,
-                }).then(async (commitData) => ({
+                    markOffCurrentBranch,
+                    prefetchedUncommittedPromise,
+                    prefetchedAncestorsPromise,
+                }).then((commitData) => ({
                     repoInfo: {
                         branches: branchData.branches.map((branch) => normalizeGitBranchListName(branch, remotes)),
                         head: branchData.head ? normalizeGitBranchListName(branchData.head, remotes) : branchData.head,
                         remotes,
-                        preferredPushRemote: preferredPushRemote(
-                            remotes,
-                            await readBranchPushConfig(this.executor, repo, branchData.head),
-                        ),
+                        preferredPushRemote: preferredPushRemote(remotes, pushConfig),
                         stashes,
                         authors: [],
                         hasRemoteUrl: false,
@@ -169,8 +183,8 @@ export class CommitService {
                     },
                     commitData,
                 }))
-            )
-        ).catch((errorMessage: string) => ({
+            );
+        }).catch((errorMessage: string) => ({
             repoInfo: {
                 branches: [],
                 head: null,
@@ -202,6 +216,8 @@ export class CommitService {
         maxCommits: number;
         showTags: boolean;
         markOffCurrentBranch?: boolean;
+        prefetchedUncommittedPromise?: Promise<number> | null;
+        prefetchedAncestorsPromise?: Promise<Set<string>> | null;
     }): Promise<GitCommitData> {
         const {
             repo,
@@ -213,6 +229,8 @@ export class CommitService {
             maxCommits,
             showTags,
             markOffCurrentBranch = false,
+            prefetchedUncommittedPromise = null,
+            prefetchedAncestorsPromise = null,
         } = params;
         let commits = rawCommits;
         const moreCommitsAvailable = commits.length === maxCommits + 1;
@@ -234,7 +252,7 @@ export class CommitService {
         if (refData.head !== null) {
             for (let i = 0; i < commits.length; i++) {
                 if (refData.head === commits[i].hash) {
-                    uncommittedPromise = this.getUncommittedChanges(repo);
+                    uncommittedPromise = prefetchedUncommittedPromise ?? this.getUncommittedChanges(repo);
                     break;
                 }
             }
@@ -339,7 +357,7 @@ export class CommitService {
                 });
             }
             const markMembership = markOffCurrentBranch
-                ? this.applyOnCurrentBranchMembership(commitNodes, refData.head, repo)
+                ? this.applyOnCurrentBranchMembership(commitNodes, refData.head, repo, prefetchedAncestorsPromise)
                 : Promise.resolve();
             return markMembership.then(() => ({
                 commits: commitNodes,
@@ -378,8 +396,10 @@ export class CommitService {
         commits: GitCommit[],
         head: string | null,
         repo: string,
+        prefetchedAncestorsPromise?: Promise<Set<string>> | null,
     ): Promise<void> {
-        return this.getAncestorHashes(repo, head).then((ancestors) => {
+        const ancestorsPromise = prefetchedAncestorsPromise ?? this.getAncestorHashes(repo, head);
+        return ancestorsPromise.then((ancestors) => {
             for (let i = 0; i < commits.length; i++) {
                 const commit = commits[i];
                 if (commit.hash === UNCOMMITTED || commit.stash !== null) {
@@ -391,6 +411,18 @@ export class CommitService {
                 }
             }
         });
+    }
+
+    private setCachedCommitDetails(cacheKey: string, details: GitCommitDetails): void {
+        if (this.commitDetailsCache.has(cacheKey)) {
+            this.commitDetailsCache.delete(cacheKey);
+        } else if (this.commitDetailsCache.size >= MAX_COMMIT_DETAILS_CACHE) {
+            const oldestKey = this.commitDetailsCache.keys().next().value;
+            if (oldestKey !== undefined) {
+                this.commitDetailsCache.delete(oldestKey);
+            }
+        }
+        this.commitDetailsCache.set(cacheKey, details);
     }
 
     getCommitDetails(
@@ -405,18 +437,47 @@ export class CommitService {
         if (stash) {
             return this.getStashCommitDetails(repo, commitHash, stash);
         }
-        const fromCommit = hasParents ? `${commitHash}^` : EMPTY_TREE_HASH;
-        return Promise.all([
-            this.getCommitDetailsBase(repo, commitHash),
-            this.getDiffNameStatus(repo, fromCommit, commitHash),
-            this.getDiffNumStat(repo, fromCommit, commitHash),
-        ]).then(([details, nameStatus, numStat]) => {
-            details.fileChanges = generateFileChanges(nameStatus, numStat);
-            return { commitDetails: details, error: null };
-        }).catch((errorMessage: string) => ({
-            commitDetails: null,
-            error: errorMessage,
-        }));
+        const cacheKey = `${repo}\0${commitHash}\0${hasParents ? '1' : '0'}`;
+        const cached = this.commitDetailsCache.get(cacheKey);
+        if (cached) {
+            // Refresh LRU order.
+            this.commitDetailsCache.delete(cacheKey);
+            this.commitDetailsCache.set(cacheKey, cached);
+            return Promise.resolve({ commitDetails: cached, error: null });
+        }
+        const inFlight = this.commitDetailsInFlight.get(cacheKey);
+        if (inFlight) {
+            return inFlight;
+        }
+        const pending = this.getCommitDetailsSingleProcess(repo, commitHash)
+            .then((details) => {
+                this.setCachedCommitDetails(cacheKey, details);
+                return { commitDetails: details, error: null };
+            })
+            .catch((errorMessage: string) => ({
+                commitDetails: null,
+                error: errorMessage,
+            }))
+            .finally(() => {
+                if (this.commitDetailsInFlight.get(cacheKey) === pending) {
+                    this.commitDetailsInFlight.delete(cacheKey);
+                }
+            });
+        this.commitDetailsInFlight.set(cacheKey, pending);
+        return pending;
+    }
+
+    private getCommitDetailsSingleProcess(repo: string, commitHash: string): Promise<GitCommitDetails> {
+        return this.executor.spawn(
+            [
+                '-c', 'log.showSignature=false',
+                'show', '-m', '--first-parent', '--root', '--raw', '--numstat', '-M',
+                '--format=' + this.gitFormatCommitDetails + GIT_COMMIT_DETAILS_END,
+                commitHash,
+            ],
+            repo,
+            (stdout) => parseCombinedCommitDetails(stdout),
+        );
     }
 
     private async getLog(
@@ -1055,6 +1116,64 @@ function buildRenamePathAliases(oldFilePath: string, newFilePath: string): strin
         ].filter(Boolean).join('/'));
     }
     return aliases;
+}
+
+export function parseCombinedCommitDetails(stdout: string): GitCommitDetails {
+    const sentinelIndex = stdout.indexOf(GIT_COMMIT_DETAILS_END);
+    const headerPart = sentinelIndex >= 0 ? stdout.slice(0, sentinelIndex) : stdout;
+    const diffPart = sentinelIndex >= 0 ? stdout.slice(sentinelIndex + GIT_COMMIT_DETAILS_END.length) : '';
+
+    const info = headerPart.split(GIT_LOG_SEPARATOR);
+    const details: GitCommitDetails = {
+        hash: info[0] ?? '',
+        parents: info[1] ? info[1].split(' ') : [],
+        author: info[2] ?? '',
+        authorEmail: info[3] ?? '',
+        authorDate: parseInt(info[4]),
+        committer: info[5] ?? '',
+        committerEmail: info[6] ?? '',
+        committerDate: parseInt(info[7]),
+        body: info.slice(11).join(GIT_LOG_SEPARATOR).trim(),
+        fileChanges: [],
+    };
+
+    if (!diffPart.trim()) {
+        return details;
+    }
+
+    const nameStatus: NameStatusRecord[] = [];
+    const numStat: NumStatRecord[] = [];
+    const lines = diffPart.split(EOL_REGEX);
+
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (!line) continue;
+        if (line[0] === ':') {
+            const parts = line.split('\t');
+            if (parts.length < 2) continue;
+            const meta = parts[0];
+            const lastSpace = meta.lastIndexOf(' ');
+            const statusToken = lastSpace >= 0 ? meta.slice(lastSpace + 1) : '';
+            const type = (statusToken[0] ?? 'M') as GitFileStatus;
+            if ((type === 'R' || type === 'C') && parts.length >= 3) {
+                nameStatus.push({ oldFilePath: parts[1], newFilePath: parts[2], type });
+            } else {
+                nameStatus.push({ oldFilePath: parts[1], newFilePath: parts[1], type });
+            }
+            continue;
+        }
+        const parts = line.split('\t');
+        if (parts.length >= 3) {
+            numStat.push({
+                filePath: parts[2],
+                additions: parts[0] === '-' ? null : parseInt(parts[0]),
+                deletions: parts[1] === '-' ? null : parseInt(parts[1]),
+            });
+        }
+    }
+
+    details.fileChanges = generateFileChanges(nameStatus, numStat);
+    return details;
 }
 
 function parseCommitRecords(stdout: string): GitCommitRecord[] {

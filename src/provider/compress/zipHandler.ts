@@ -7,7 +7,8 @@ import { parseJarInfo } from '@/service/compress/jarInfo';
 import { planExtractTarget, resolveContainedPath, revealExtractResult } from '@/service/compress/archiveUtils';
 import prettyBytes from "@/service/zip/pretty-bytes";
 import { ZipArchive } from "@/service/zip/zipArchive";
-import { mkdirSync, writeFileSync } from "fs";
+import { mkdirSync } from "fs";
+import { mkdir, writeFile } from "fs/promises";
 import { basename, resolve } from "path";
 import { i18n } from '@/common/global';
 import { Uri, commands, window, workspace } from "vscode";
@@ -22,9 +23,18 @@ export async function handleZip(uri: Uri, handler: Handler) {
     let archivePassword: string | undefined;
     let filenameEncoding: string | undefined;
 
-    handler.on('init', async () => {
+    const loadInitialArchive = async () => {
         const data = (await workspace.fs.readFile(uri)) as Buffer;
         const opened = await ZipArchive.open(data);
+        return { data, opened };
+    };
+    let warmupPromise: ReturnType<typeof loadInitialArchive> | null = loadInitialArchive();
+    warmupPromise.catch(() => { });
+
+    handler.on('init', async () => {
+        const pending = warmupPromise ?? loadInitialArchive();
+        warmupPromise = null;
+        const { data, opened } = await pending;
         let { files, folderMap, fileMap } = opened;
         const { archive, encrypted, encoding } = opened;
         filenameEncoding = encoding;
@@ -80,10 +90,13 @@ export async function handleZip(uri: Uri, handler: Handler) {
 
             await commands.executeCommand('workbench.action.keepEditor');
             const tempPath = resolveContainedPath(decompressPath, entryName);
-            mkdirSync(resolve(tempPath, '..'), { recursive: true });
             try {
-                writeFileSync(tempPath, await archive.readEntry(file, archivePassword));
-                commands.executeCommand('vscode.open', Uri.file(tempPath));
+                const [entryBytes] = await Promise.all([
+                    archive.readEntry(file, archivePassword),
+                    mkdir(resolve(tempPath, '..'), { recursive: true }),
+                ]);
+                await writeFile(tempPath, entryBytes);
+                void commands.executeCommand('vscode.open', Uri.file(tempPath));
             } catch (err) {
                 Output.debug(err);
                 if (isZipPasswordError(err)) {

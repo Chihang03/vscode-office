@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { vditorDevPlugin, vditorProdBuildPlugin } from './vite/vditorPlugin'
+import { iconMapsPlugin } from './vite/iconMapsPlugin'
 
 const cwd = process.cwd()
 const argv = process.argv
@@ -20,6 +21,7 @@ if (argv.join(',').includes('mode')) {
 export default defineConfig(({ command, mode }) => ({
   plugins: [
     react(),
+    iconMapsPlugin(),
     command === 'serve' ?
       vditorDevPlugin() : vditorProdBuildPlugin()
   ],
@@ -49,6 +51,7 @@ export default defineConfig(({ command, mode }) => ({
   base: '',
   build: {
     outDir: 'out/webview',
+    manifest: true,
     chunkSizeWarningLimit: 2048,
   }
 }))

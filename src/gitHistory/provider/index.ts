@@ -90,8 +90,12 @@ async function openGitHistory(
     if (!commitService || !repoDiscovery || !gitActions || !gitRepoCommands || !gitActionHandler || !devLogExportService) {
         return;
     }
-    await repoDiscovery.discover();
-    const preferredRepo = resolvePreferredRepo(panelContext, repoDiscovery);
+    await repoDiscovery.ensureDiscovered();
+    let preferredRepo = resolvePreferredRepo(panelContext, repoDiscovery);
+    if (panelContext.fileUri && !preferredRepo) {
+        await repoDiscovery.discover();
+        preferredRepo = resolvePreferredRepo(panelContext, repoDiscovery);
+    }
     if (panelContext.fileUri && !preferredRepo) {
         vscode.window.showErrorMessage(i18n('ext.git.notInRepo'));
         return;

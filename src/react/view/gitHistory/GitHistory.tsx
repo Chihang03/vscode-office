@@ -62,6 +62,21 @@ import type {
 import './gitHistory.css';
 import '@vscode/codicons/dist/codicon.css';
 import SponsorBar from '../components/SponsorBar';
+import { ensureIconMapsLoaded } from '../components/fileIcon';
+
+void ensureIconMapsLoaded();
+
+const MAX_COMMIT_DETAILS_CACHE = 200;
+const HOVER_PREFETCH_DELAY_MS = 40;
+const SAVE_STATE_DEBOUNCE_MS = 150;
+
+function makeCommitDetailsCacheKey(repo: string, commitHash: string): string {
+    return `${repo}\0${commitHash}`;
+}
+
+function isCacheableCommit(commit: GitCommit | undefined): commit is GitCommit {
+    return Boolean(commit && commit.hash !== UNCOMMITTED && !commit.stash);
+}
 
 const ROW_HEIGHT = 28;
 const TABLE_HEADER_HEIGHT = 28;
@@ -210,6 +225,11 @@ function GitHistoryView({
     const pendingOpenRemoteRepoRef = useRef<string | null>(null);
     const selectionAnchorRef = useRef<number | null>(null);
     const selectedIndicesRef = useRef(selectedIndices);
+    const focusIndexRef = useRef(focusIndex);
+    const commitDetailsCacheRef = useRef<Map<string, GitCommitDetails>>(new Map());
+    const prefetchedDetailsRef = useRef<Set<string>>(new Set());
+    const activeDetailsKeyRef = useRef<string | null>(null);
+    const hoverPrefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const batchQueueRef = useRef<GitActionRequest[]>([]);
     const batchModeRef = useRef<'cherryPick' | 'revert' | null>(null);
     const pendingGitActionRef = useRef<GitActionRequest | null>(null);
@@ -220,7 +240,15 @@ function GitHistoryView({
 
     useEffect(() => {
         selectedIndicesRef.current = selectedIndices;
-    }, [selectedIndices]);
+        focusIndexRef.current = focusIndex;
+    }, [selectedIndices, focusIndex]);
+
+    useEffect(() => () => {
+        if (hoverPrefetchTimerRef.current !== null) {
+            clearTimeout(hoverPrefetchTimerRef.current);
+            hoverPrefetchTimerRef.current = null;
+        }
+    }, []);
 
     const clearSelection = useCallback(() => {
         setSelectedIndices(new Set());
@@ -498,7 +526,21 @@ function GitHistoryView({
         resetMaxCommits();
     }, [clearSelection, resetMaxCommits]);
 
+    const storeCachedCommitDetails = useCallback((cacheKey: string, details: GitCommitDetails) => {
+        const cache = commitDetailsCacheRef.current;
+        if (cache.has(cacheKey)) {
+            cache.delete(cacheKey);
+        } else if (cache.size >= MAX_COMMIT_DETAILS_CACHE) {
+            const oldest = cache.keys().next().value;
+            if (oldest !== undefined) {
+                cache.delete(oldest);
+            }
+        }
+        cache.set(cacheKey, details);
+    }, []);
+
     const closeCommitDetails = useCallback(() => {
+        activeDetailsKeyRef.current = null;
         clearSelection();
         setDetailAnchor(null);
         setCommitDetails(null);
@@ -582,10 +624,30 @@ function GitHistoryView({
     }, [showRemoteBranches]);
 
     const requestCommitDetails = useCallback((targetRepo: string, commit: GitCommit) => {
+        if (hoverPrefetchTimerRef.current !== null) {
+            clearTimeout(hoverPrefetchTimerRef.current);
+            hoverPrefetchTimerRef.current = null;
+        }
         if (!commit) {
+            activeDetailsKeyRef.current = null;
             setCommitDetails(null);
             setDetailsError(null);
+            setDetailsLoading(false);
             return;
+        }
+        const cacheKey = makeCommitDetailsCacheKey(targetRepo, commit.hash);
+        activeDetailsKeyRef.current = cacheKey;
+        if (isCacheableCommit(commit)) {
+            const cached = commitDetailsCacheRef.current.get(cacheKey);
+            if (cached) {
+                // Refresh LRU order and paint immediately on the click frame (0ms).
+                commitDetailsCacheRef.current.delete(cacheKey);
+                commitDetailsCacheRef.current.set(cacheKey, cached);
+                setCommitDetails(cached);
+                setDetailsError(null);
+                setDetailsLoading(false);
+                return;
+            }
         }
         setDetailsLoading(true);
         setDetailsError(null);
@@ -595,6 +657,36 @@ function GitHistoryView({
             hasParents: commit.parents.length > 0,
             stash: commit.stash,
         });
+    }, []);
+
+    const handleHoverCommit = useCallback((index: number) => {
+        const targetRepo = repoRef.current;
+        const commit = commitsRef.current[index];
+        if (!targetRepo || !isCacheableCommit(commit)) {
+            return;
+        }
+        const cacheKey = makeCommitDetailsCacheKey(targetRepo, commit.hash);
+        if (commitDetailsCacheRef.current.has(cacheKey) || prefetchedDetailsRef.current.has(cacheKey)) {
+            return;
+        }
+        if (hoverPrefetchTimerRef.current !== null) {
+            clearTimeout(hoverPrefetchTimerRef.current);
+        }
+        hoverPrefetchTimerRef.current = setTimeout(() => {
+            hoverPrefetchTimerRef.current = null;
+            if (
+                commitDetailsCacheRef.current.has(cacheKey)
+                || prefetchedDetailsRef.current.has(cacheKey)
+            ) {
+                return;
+            }
+            prefetchedDetailsRef.current.add(cacheKey);
+            handler.emit('prefetchCommitDetails', {
+                repo: targetRepo,
+                commitHash: commit.hash,
+                hasParents: commit.parents.length > 0,
+            });
+        }, HOVER_PREFETCH_DELAY_MS);
     }, []);
 
     const loadCommitsRef = useRef(loadCommits);
@@ -745,10 +837,31 @@ function GitHistoryView({
             .on('commits', (data: GitCommitData) => {
                 applyCommitsData(data);
             })
-            .on('commitDetails', (data: { commitDetails: GitCommitDetails | null; error: string | null }) => {
+            .on('commitDetails', (data: { repo?: string; commitHash?: string; commitDetails: GitCommitDetails | null; error: string | null }) => {
+                const responseKey = data.repo && data.commitHash
+                    ? makeCommitDetailsCacheKey(data.repo, data.commitHash)
+                    : null;
+                if (responseKey && data.commitDetails && !data.error && data.commitHash !== UNCOMMITTED) {
+                    storeCachedCommitDetails(responseKey, data.commitDetails);
+                }
+                if (responseKey && activeDetailsKeyRef.current && activeDetailsKeyRef.current !== responseKey) {
+                    return;
+                }
                 setDetailsLoading(false);
                 setCommitDetails(data.commitDetails);
                 setDetailsError(data.error);
+            })
+            .on('commitDetailsPrefetched', (data: { repo: string; commitHash: string; commitDetails: GitCommitDetails }) => {
+                if (!data?.repo || !data?.commitHash || !data?.commitDetails) {
+                    return;
+                }
+                const cacheKey = makeCommitDetailsCacheKey(data.repo, data.commitHash);
+                storeCachedCommitDetails(cacheKey, data.commitDetails);
+                if (activeDetailsKeyRef.current === cacheKey) {
+                    setDetailsLoading(false);
+                    setCommitDetails(data.commitDetails);
+                    setDetailsError(null);
+                }
             })
             .on('refresh', (payload: { repos: string[] }) => {
                 setRepos(payload.repos);
@@ -891,7 +1004,7 @@ function GitHistoryView({
         if (initialRepo) {
             loadRepositoryRef.current(initialRepo);
         }
-    }, [applyCommitsData, clearCommitList, completeExecution, runNextBatchAction, syncRelPath]);
+    }, [applyCommitsData, clearCommitList, completeExecution, runNextBatchAction, storeCachedCommitDetails, syncRelPath]);
 
     useEffect(() => {
         if (!repo) return;
@@ -901,14 +1014,17 @@ function GitHistoryView({
             && commits[focusIndex]
             ? commits[focusIndex].hash
             : null;
-        saveGitHistoryState({
-            repo,
-            selectedBranch,
-            selectedAuthor,
-            searchValue,
-            selectedCommitHash,
-            filePath,
-        });
+        const timer = setTimeout(() => {
+            saveGitHistoryState({
+                repo,
+                selectedBranch,
+                selectedAuthor,
+                searchValue,
+                selectedCommitHash,
+                filePath,
+            });
+        }, SAVE_STATE_DEBOUNCE_MS);
+        return () => clearTimeout(timer);
     }, [repo, selectedBranch, selectedAuthor, searchValue, focusIndex, selectedIndices, commits, filePath]);
 
     const handleRepoChange = useCallback((newRepo: string) => {
@@ -930,8 +1046,9 @@ function GitHistoryView({
         handleRepoChangeRef.current = handleRepoChange;
     }, [handleRepoChange]);
 
-    const handleSelectCommit = (index: number, event?: MouseEvent) => {
-        const commit = commits[index];
+    const handleSelectCommit = useCallback((index: number, event?: MouseEvent) => {
+        const currentCommits = commitsRef.current;
+        const commit = currentCommits[index];
         if (!isInspectableCommit(commit)) {
             return;
         }
@@ -941,7 +1058,8 @@ function GitHistoryView({
         const selectable = isSelectableCommit(commit);
 
         if (selectable && rangeModifier && selectionAnchorRef.current !== null) {
-            const range = computeRangeSelection(selectionAnchorRef.current, index, commits);
+            const range = computeRangeSelection(selectionAnchorRef.current, index, currentCommits);
+            activeDetailsKeyRef.current = null;
             setSelectedIndices(range);
             setFocusIndex(index);
             setDetailAnchor(null);
@@ -952,6 +1070,7 @@ function GitHistoryView({
         }
 
         if (selectable && multiModifier) {
+            activeDetailsKeyRef.current = null;
             setSelectedIndices((previous) => {
                 const next = new Set(previous);
                 if (next.has(index)) {
@@ -970,7 +1089,8 @@ function GitHistoryView({
             return;
         }
 
-        if (selectedIndices.size === 1 && selectedIndices.has(index) && focusIndex === index) {
+        const currentSelection = selectedIndicesRef.current;
+        if (currentSelection.size === 1 && currentSelection.has(index) && focusIndexRef.current === index) {
             closeCommitDetails();
             return;
         }
@@ -982,8 +1102,8 @@ function GitHistoryView({
             ? { x: event.clientX, y: event.clientY }
             : { x: window.innerWidth / 2, y: window.innerHeight / 3 };
         setDetailAnchor(anchor);
-        requestCommitDetails(repo, commit);
-    };
+        requestCommitDetails(repoRef.current, commit);
+    }, [closeCommitDetails, requestCommitDetails]);
 
     const handleRefresh = () => {
         if (!repo || refreshing) {
@@ -1593,6 +1713,7 @@ function GitHistoryView({
                                 fileHistoryMode={Boolean(relPath) || Boolean(searchValue.trim()) || Boolean(selectedAuthor)}
                                 dimOffCurrentBranch={selectedBranch === null}
                                 onSelect={handleSelectCommit}
+                                onHoverCommit={handleHoverCommit}
                                 onRowContextMenu={handleRowContextMenu}
                                 onRefContextMenu={handleRefContextMenu}
                             />
@@ -1725,19 +1846,21 @@ function GitHistoryView({
                     onFileContextMenu={handleFileContextMenu}
                 />
             )}
-            <DevLogExportDialog
-                open={devLogModal.open}
-                initialTemplate={devLogModal.template}
-                initialUseSelection={devLogModal.useSelection}
-                repo={repo}
-                repoName={repoDisplayName(repo)}
-                branchLabel={selectedBranch ?? branchHead ?? $t('git.devLog.allBranches')}
-                commitHead={commitHead}
-                commits={commits}
-                selectedCommits={sortCommitsByListOrder(commits, selectedIndices)}
-                graphConfig={graphConfig}
-                onClose={() => setDevLogModal((prev) => ({ ...prev, open: false }))}
-            />
+            {devLogModal.open && (
+                <DevLogExportDialog
+                    open={devLogModal.open}
+                    initialTemplate={devLogModal.template}
+                    initialUseSelection={devLogModal.useSelection}
+                    repo={repo}
+                    repoName={repoDisplayName(repo)}
+                    branchLabel={selectedBranch ?? branchHead ?? $t('git.devLog.allBranches')}
+                    commitHead={commitHead}
+                    commits={commits}
+                    selectedCommits={sortCommitsByListOrder(commits, selectedIndices)}
+                    graphConfig={graphConfig}
+                    onClose={() => setDevLogModal((prev) => ({ ...prev, open: false }))}
+                />
+            )}
             <ContextMenu
                 menu={menu}
                 onClose={closeMenu}

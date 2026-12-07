@@ -24,16 +24,46 @@ function AudioDocument({ resource }: { resource: AudioResource }) {
     useEffect(() => {
         const audio = media.current!; let frame = 0, last = 0, savedAt = 0;
         const persist = () => handler.emit('audioPosition', { time: audio.currentTime });
+        const stopLoop = () => {
+            if (frame) {
+                cancelAnimationFrame(frame);
+                frame = 0;
+            }
+        };
         const tick = () => {
+            if (audio.paused) {
+                frame = 0;
+                return;
+            }
             const { loop: enabled, selection: range } = activeLoop.current;
-            if (enabled && range && !audio.paused && (audio.currentTime >= range.end || audio.currentTime < range.start)) audio.currentTime = range.start;
+            if (enabled && range && (audio.currentTime >= range.end || audio.currentTime < range.start)) audio.currentTime = range.start;
             if (performance.now() - last > 80) { setPosition(audio.currentTime); last = performance.now(); }
-            if (!audio.paused && Date.now() - savedAt > 2000) { persist(); savedAt = Date.now(); }
+            if (Date.now() - savedAt > 2000) { persist(); savedAt = Date.now(); }
             frame = requestAnimationFrame(tick);
         };
-        tick();
-        audio.addEventListener('pause', persist); window.addEventListener('pagehide', persist); document.addEventListener('visibilitychange', persist);
-        return () => { persist(); audio.pause(); cancelAnimationFrame(frame); audio.removeEventListener('pause', persist); window.removeEventListener('pagehide', persist); document.removeEventListener('visibilitychange', persist); };
+        const startLoop = () => {
+            if (!frame) {
+                last = 0;
+                frame = requestAnimationFrame(tick);
+            }
+        };
+        const onPause = () => { stopLoop(); persist(); };
+        if (!audio.paused) startLoop();
+        audio.addEventListener('play', startLoop);
+        audio.addEventListener('pause', onPause);
+        audio.addEventListener('ended', stopLoop);
+        window.addEventListener('pagehide', persist);
+        document.addEventListener('visibilitychange', persist);
+        return () => {
+            persist();
+            audio.pause();
+            stopLoop();
+            audio.removeEventListener('play', startLoop);
+            audio.removeEventListener('pause', onPause);
+            audio.removeEventListener('ended', stopLoop);
+            window.removeEventListener('pagehide', persist);
+            document.removeEventListener('visibilitychange', persist);
+        };
     }, []);
     const seek = (time: number) => { const audio = media.current; if (!audio || !Number.isFinite(audio.duration)) return; audio.currentTime = Math.max(0, Math.min(audio.duration, time)); setPosition(audio.currentTime); handler.emit('audioPosition', { time: audio.currentTime }); };
     const restored = useRef(false);

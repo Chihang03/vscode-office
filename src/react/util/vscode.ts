@@ -1,6 +1,9 @@
+import { getConfigs } from './vscodeConfig';
+
 const vscode = window['acquireVsCodeApi']?.();
 export { vscode as vscodeApi };
 const postMessage = (message) => { if (vscode) { vscode.postMessage(message) } }
+let initialOpenConsumed = false;
 
 const DARK_MODE_KEY = 'office-dark-mode';
 
@@ -60,6 +63,16 @@ const getVscodeEvent = () => {
             return this;
         },
         emit(event: string, data?: any) {
+            if (event === 'init' && !initialOpenConsumed && events['open']) {
+                const initialOpen = getConfigs()?.initialOpen;
+                if (initialOpen) {
+                    initialOpenConsumed = true;
+                    queueMicrotask(() => {
+                        events['open']?.(initialOpen);
+                    });
+                    return;
+                }
+            }
             postMessage({ type: event, content: data })
         }
     }

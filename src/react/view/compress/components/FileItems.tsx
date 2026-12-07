@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type MouseEvent } from 'react';
+import { memo, useCallback, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Popconfirm } from 'antd';
 import { $t } from '../../../i18n/i18nConfig';
 import { handler } from '../../../util/vscode';
@@ -77,6 +77,45 @@ function hasTextSelection() {
     return !!sel && sel.toString().length > 0;
 }
 
+const FileItemRow = memo(function FileItemRow({
+    entry,
+    onMouseDown,
+    onMouseMove,
+    onMouseUp,
+    onRowClick,
+}: {
+    entry: FileInfo;
+    onMouseDown: (e: MouseEvent<HTMLTableRowElement>) => void;
+    onMouseMove: (e: MouseEvent<HTMLTableRowElement>) => void;
+    onMouseUp: () => void;
+    onRowClick: (entry: FileInfo) => void;
+}) {
+    return (
+        <tr
+            className="zip-table-row"
+            onMouseDown={onMouseDown}
+            onMouseMove={onMouseMove}
+            onMouseUp={onMouseUp}
+            onClick={() => onRowClick(entry)}
+        >
+            <td className="zip-col-name">
+                <span className="zip-file-name">
+                    <FileTypeIcon name={entry.name} isDirectory={entry.isDirectory} />
+                    <span>{entry.name}</span>
+                </span>
+            </td>
+            <td className="zip-cell-muted">{entry.modifyDateTime ?? ''}</td>
+            <td className="align-right">{entry.compressedSize ?? ''}</td>
+            <td className="align-right">{entry.fileSize ?? ''}</td>
+            <td className="align-center">
+                {entry.name === '..' || entry.isDirectory ? null : (
+                    <DeleteButton entryName={entry.entryName!} />
+                )}
+            </td>
+        </tr>
+    );
+});
+
 export default function FileItems({ items, loaded, onOpenPath }: FileItemsProps) {
     const pointerDown = useRef<{ x: number; y: number } | null>(null);
     const pointerMoved = useRef(false);
@@ -113,23 +152,27 @@ export default function FileItems({ items, loaded, onOpenPath }: FileItemsProps)
         }
     };
 
-    const handleRowMouseDown = (e: MouseEvent<HTMLTableRowElement>) => {
+    const handleRowMouseDown = useCallback((e: MouseEvent<HTMLTableRowElement>) => {
         pointerDown.current = { x: e.clientX, y: e.clientY };
         pointerMoved.current = false;
-    };
+    }, []);
 
-    const handleRowMouseMove = (e: MouseEvent<HTMLTableRowElement>) => {
+    const handleRowMouseMove = useCallback((e: MouseEvent<HTMLTableRowElement>) => {
         if (!pointerDown.current) return;
         const { x, y } = pointerDown.current;
         if (Math.abs(e.clientX - x) > DRAG_THRESHOLD || Math.abs(e.clientY - y) > DRAG_THRESHOLD) {
             pointerMoved.current = true;
         }
-    };
+    }, []);
 
-    const handleRowClick = (entry: FileInfo) => {
+    const handleRowMouseUp = useCallback(() => {
+        pointerDown.current = null;
+    }, []);
+
+    const handleRowClick = useCallback((entry: FileInfo) => {
         if (pointerMoved.current || hasTextSelection()) return;
         onOpenPath(entry);
-    };
+    }, [onOpenPath]);
 
     return (
         <div className="zip-file-list">
@@ -174,29 +217,14 @@ export default function FileItems({ items, loaded, onOpenPath }: FileItemsProps)
                 </thead>
                 <tbody>
                     {sortedItems.map(entry => (
-                        <tr
+                        <FileItemRow
                             key={entry.entryName ?? entry.name}
-                            className="zip-table-row"
+                            entry={entry}
                             onMouseDown={handleRowMouseDown}
                             onMouseMove={handleRowMouseMove}
-                            onMouseUp={() => { pointerDown.current = null; }}
-                            onClick={() => handleRowClick(entry)}
-                        >
-                            <td className="zip-col-name">
-                                <span className="zip-file-name">
-                                    <FileTypeIcon name={entry.name} isDirectory={entry.isDirectory} />
-                                    <span>{entry.name}</span>
-                                </span>
-                            </td>
-                            <td className="zip-cell-muted">{entry.modifyDateTime ?? ''}</td>
-                            <td className="align-right">{entry.compressedSize ?? ''}</td>
-                            <td className="align-right">{entry.fileSize ?? ''}</td>
-                            <td className="align-center">
-                                {entry.name === '..' || entry.isDirectory ? null : (
-                                    <DeleteButton entryName={entry.entryName!} />
-                                )}
-                            </td>
-                        </tr>
+                            onMouseUp={handleRowMouseUp}
+                            onRowClick={handleRowClick}
+                        />
                     ))}
                 </tbody>
             </table>

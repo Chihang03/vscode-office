@@ -1,7 +1,7 @@
 import { adjustImgPath, getWorkspacePath } from '@/common/fileUtil';
 import { isAbsolute, parse, resolve } from 'path';
 import * as vscode from 'vscode';
-import { extensionResource, getExtensionResourceRoots, readExtensionText } from '@/common/extensionResource';
+import { extensionResource, getExtensionResourceRoots, readExtensionTextCached } from '@/common/extensionResource';
 import { ensureParentDirectory } from '@/common/workspaceFs';
 import { Handler } from '../common/handler';
 import { Util } from '../common/util';
@@ -213,8 +213,15 @@ export class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
             void flushDocumentSync();
             unregisterMarkdownWebview(uri);
         });
+        let initialViewerSettingsPromise: ReturnType<typeof ViewerSettingsService.loadForWebview> | null =
+            ViewerSettingsService.loadForWebview();
+        initialViewerSettingsPromise.catch(() => { });
+
         handler.on("init", async () => {
-            const viewerSettings = await ViewerSettingsService.loadForWebview();
+            const viewerSettings = initialViewerSettingsPromise
+                ? await initialViewerSettingsPromise
+                : await ViewerSettingsService.loadForWebview();
+            initialViewerSettingsPromise = null;
             const workspaceUri = this.getWorkspaceUriByFileUtil(uri);
             handler.emit("open", {
                 content, rootPath,
@@ -366,9 +373,9 @@ export class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
         const basePath = Global.getConfig('workspacePathAsImageBasePath') ?
             vscode.Uri.file(getWorkspacePath(folderPath)) : folderPath;
         const baseUrl = webview.asWebviewUri(basePath).toString().replace(/\?.+$/, '').replace('https://git', 'https://file');
-        const indexHtml = await readExtensionText(this.context, 'resource', 'markdown', 'index.html');
+        const indexHtml = await readExtensionTextCached(this.context, 'resource', 'markdown', 'index.html');
         webview.html = Util.buildPath(
-            indexHtml.replace("{{baseUrl}}", baseUrl), webview, contextUri
+            indexHtml.replace("{{baseUrl}}", () => baseUrl), webview, contextUri
         );
     }
 

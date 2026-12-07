@@ -1,13 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { IconFile, IconFolder, IconFolderOpen } from '../icons';
-import { getFileIconUrl, getFolderIconUrl } from '../fileIcon';
+import { getFileIconUrl, getFolderIconUrl, useIconMapsReady } from '../fileIcon';
 
 export function FileTypeIcon({ name, isDirectory, expanded }: { name?: string; isDirectory?: boolean; expanded?: boolean }) {
     const [failed, setFailed] = useState(false);
-    const iconUrl = useMemo(() => {
-        if (!name) return null;
-        return isDirectory ? getFolderIconUrl(name, expanded) : getFileIconUrl(name);
-    }, [name, isDirectory, expanded]);
+    useIconMapsReady();
+    const iconUrl = !name ? null : isDirectory ? getFolderIconUrl(name, expanded) : getFileIconUrl(name);
 
     if (!iconUrl || failed) {
         return isDirectory

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { App } from 'antd';
 import { handler, loadDarkMode, applyDarkMode } from '../../util/vscode';
 import { $t } from '../../i18n/i18nConfig';
 import { useWindowSize } from '../../util/reactUtils';
+import { ensureIconMapsLoaded } from './fileIcon';
 import FileItems from './components/FileItems';
 import JarInfoPanel from './components/JarInfoPanel';
 import PasswordModal from './components/PasswordModal';
@@ -11,6 +12,8 @@ import Sidebar from './components/Sidebar';
 import Toolbar from './components/Toolbar';
 import './Zip.less';
 import { CompressInfo, FileInfo, JarInfo } from './zipTypes';
+
+void ensureIconMapsLoaded();
 
 type PasswordAction = { label: string; run: (password?: string) => void };
 
@@ -36,6 +39,10 @@ function ZipViewer() {
     const [passwordError, setPasswordError] = useState('')
     const [tableItems, setTableItems] = useState([] as FileInfo[])
     const [info, setInfo] = useState({ files: [] } as CompressInfo)
+    const infoRef = useRef(info);
+    useEffect(() => {
+        infoRef.current = info;
+    }, [info]);
     const [jarInfo, setJarInfo] = useState<JarInfo | null>(null)
     const [loaded, setLoaded] = useState(false)
     const [dark, setDark] = useState(loadDarkMode)
@@ -52,17 +59,19 @@ function ZipViewer() {
         setSidebarCollapsed((collapsed) => !collapsed);
     }, [isNarrowWidth]);
 
-    const changeFiles = (dirPath: string) => {
-        setCurrentDir(dirPath)
-        setTableItems(dirPath ? [
+    const changeFiles = useCallback((dirPath: string | null) => {
+        const nextDir = dirPath ?? '';
+        const currentInfo = infoRef.current;
+        setCurrentDir(nextDir);
+        setTableItems(nextDir && currentInfo.folderMap?.[nextDir] ? [
             {
                 name: '..',
                 isDirectory: true,
-                entryName: dirPath.includes('/') ? dirPath.replace(/\/[^\/]+$/, '') : null,
+                entryName: nextDir.includes('/') ? nextDir.replace(/\/[^\/]+$/, '') : null,
             },
-            ...info.folderMap[dirPath].children
-        ] : info.files)
-    }
+            ...currentInfo.folderMap[nextDir].children
+        ] : currentInfo.files);
+    }, []);
 
     const needsPassword = useCallback((entry?: FileInfo) => {
         return encrypted || Boolean(entry?.encrypted)
@@ -85,13 +94,13 @@ function ZipViewer() {
 
     const handleOpenPath = useCallback((entry: FileInfo) => {
         if (entry.isDirectory) {
-            handler.emit('openPath', { entry, password: archivePassword })
-            return
+            changeFiles(entry.entryName ?? '');
+            return;
         }
         withPassword('open this file', needsPassword(entry), (password) => {
             handler.emit('openPath', { entry, password })
         })
-    }, [archivePassword, needsPassword, withPassword])
+    }, [changeFiles, needsPassword, withPassword])
 
     useEffect(() => {
         document.body.classList.toggle('office-dark', dark)
@@ -105,35 +114,35 @@ function ZipViewer() {
         })
     }
 
-    handler
-        .on('size', (size: string) => {
-            setSize(size)
-        })
-        .on('extension', (extension: string) => {
-            setExtension(extension)
-            setEncrypted(false)
-            setArchivePassword(undefined)
-            if (extension !== 'jar') {
-                setJarInfo(null)
-            }
-        })
-        .on('encrypted', (value: boolean) => {
-            setEncrypted(value)
-        })
-        .on('passwordError', () => {
-            setArchivePassword(undefined)
-            setPasswordError($t('compress.wrongPassword'))
-        })
-        .on('data', (info: CompressInfo) => {
-            setInfo(info)
-            setJarInfo(info.jarInfo ?? null)
-            setLoaded(true)
-            setTableItems(info.files)
-        })
-        .on('openDir', changeFiles)
-
     useEffect(() => {
         handler
+            .on('size', (size: string) => {
+                setSize(size)
+            })
+            .on('extension', (extension: string) => {
+                setExtension(extension)
+                setEncrypted(false)
+                setArchivePassword(undefined)
+                if (extension !== 'jar') {
+                    setJarInfo(null)
+                }
+            })
+            .on('encrypted', (value: boolean) => {
+                setEncrypted(value)
+            })
+            .on('passwordError', () => {
+                setArchivePassword(undefined)
+                setPasswordError($t('compress.wrongPassword'))
+            })
+            .on('data', (nextInfo: CompressInfo) => {
+                infoRef.current = nextInfo;
+                setInfo(nextInfo)
+                setJarInfo(nextInfo.jarInfo ?? null)
+                setLoaded(true)
+                setCurrentDir('')
+                setTableItems(nextInfo.files)
+            })
+            .on('openDir', changeFiles)
             .on('zipChange', () => handler.emit('init'))
             .on('saveDone', () => {
                 message.success({
@@ -142,7 +151,7 @@ function ZipViewer() {
                 });
             })
             .emit('init')
-    }, [message, saveSuccessText])
+    }, [changeFiles, message, saveSuccessText])
 
     return (
         <div className="zip-viewer">

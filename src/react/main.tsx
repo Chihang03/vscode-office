@@ -4,10 +4,10 @@ import './util/vscode.js';
 import { getConfigs } from './util/vscodeConfig.ts';
 import { initI18n, $t } from './i18n/i18nConfig.ts';
 import './main.css'
-import { ConfigProvider } from 'antd';
-import { lazy } from 'react';
-import { antThemeConfig } from './antThemeConfig.ts';
-import GitHistory from './view/gitHistory/GitHistory.tsx';
+import { lazy, Suspense, type ReactNode } from 'react';
+
+const AntdShell = lazy(() => import('./AntdShell.tsx'))
+const GitHistory = lazy(() => import('./view/gitHistory/GitHistory.tsx'))
 const Zip = lazy(() => import('./view/compress/Zip.tsx'))
 const Excel = lazy(() => import('./view/excel/Excel.tsx'))
 const Image = lazy(() => import('./view/image/Image.tsx'))
@@ -27,6 +27,8 @@ document.getElementById('_defaultStyles')?.parentNode?.removeChild(document.getE
 const configs = getConfigs();
 initI18n(configs?.language);
 
+const withAntd = (node: ReactNode) => <AntdShell>{node}</AntdShell>;
+
 export default function App() {
   const route = configs?.route
   switch (route) {
@@ -35,29 +37,29 @@ export default function App() {
     case 'image':
       return <Image />
     case 'svg':
-      return <SvgViewer />
+      return withAntd(<SvgViewer />)
     case 'excel':
-      return <Excel />
+      return withAntd(<Excel />)
     case 'zip':
-      return <Zip />
+      return withAntd(<Zip />)
     case 'word':
-      return <Word />
+      return withAntd(<Word />)
     case 'ppt':
-      return <PowerPoint />
+      return withAntd(<PowerPoint />)
     case 'font':
-      return <FontViewer />
+      return withAntd(<FontViewer />)
     case 'epub':
-      return <Epub />
+      return withAntd(<Epub />)
     case 'icns':
-      return <IcnsViewer />
+      return withAntd(<IcnsViewer />)
     case 'psd':
-      return <PsdViewer />
+      return withAntd(<PsdViewer />)
     case 'xmind':
-      return <XmindViewer />
+      return withAntd(<XmindViewer />)
     case 'parquet':
-      return <Parquet />
+      return withAntd(<Parquet />)
     case 'gitHistory':
-      return <GitHistory />
+      return withAntd(<GitHistory />)
     case 'webUnsupported':
       return <WebUnsupported />
     default:
@@ -66,10 +68,7 @@ export default function App() {
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(
-  <ConfigProvider
-    componentSize='small'
-    theme={antThemeConfig}
-  >
+  <Suspense fallback={null}>
     <App />
-  </ConfigProvider>
+  </Suspense>
 )

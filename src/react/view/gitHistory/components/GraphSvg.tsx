@@ -1,5 +1,5 @@
-import type { MouseEvent } from 'react';
-import type { GraphLayout } from '../graph/layoutEngine';
+import { memo, type MouseEvent } from 'react';
+import type { GraphLayout, GraphPath, GraphVertex } from '../graph/layoutEngine';
 
 interface GraphSvgProps {
     layout: GraphLayout;
@@ -12,7 +12,85 @@ interface GraphSvgProps {
 
 const DEFAULT_LANE_SPACING = 16;
 
-export default function GraphSvg({
+const GraphPaths = memo(function GraphPaths({
+    paths,
+    strokeWidth,
+}: {
+    paths: ReadonlyArray<GraphPath>;
+    strokeWidth: number;
+}) {
+    return (
+        <>
+            {paths.map((path, i) => (
+                <path
+                    key={`path-${i}`}
+                    className={`git-graph-line${path.dimmed ? ' git-graph-line-dimmed' : ''}`}
+                    d={path.d}
+                    fill="none"
+                    stroke={path.color}
+                    strokeWidth={strokeWidth}
+                    strokeDasharray={path.dashed ? '4 2' : undefined}
+                />
+            ))}
+        </>
+    );
+});
+
+const GraphVertexDot = memo(function GraphVertexDot({
+    vertex,
+    dotRadius,
+    headRadius,
+    stashRadius,
+    isSelected,
+    multiSelect,
+    isSelectionFocus,
+    onSelect,
+}: {
+    vertex: GraphVertex;
+    dotRadius: number;
+    headRadius: number;
+    stashRadius: number;
+    isSelected: boolean;
+    multiSelect: boolean;
+    isSelectionFocus: boolean;
+    onSelect: (index: number, event?: MouseEvent) => void;
+}) {
+    const dotClass = [
+        'git-graph-vertex-dot',
+        vertex.isCurrent ? 'current' : '',
+        vertex.onCurrentBranch ? '' : 'dimmed',
+        isSelected && !multiSelect ? 'active' : '',
+        isSelected && multiSelect ? 'multi-active' : '',
+        isSelectionFocus ? 'selection-focus' : '',
+    ].filter(Boolean).join(' ');
+
+    return (
+        <g onClick={(e) => onSelect(vertex.id, e)} className="git-graph-vertex">
+            {vertex.isStash && !vertex.isCurrent && (
+                <circle
+                    className={`git-graph-vertex-stash-ring${vertex.onCurrentBranch ? '' : ' dimmed'}`}
+                    cx={vertex.cx}
+                    cy={vertex.cy}
+                    r={stashRadius}
+                    fill="none"
+                    stroke={vertex.color}
+                    strokeWidth={1.5}
+                />
+            )}
+            <circle
+                className={dotClass}
+                cx={vertex.cx}
+                cy={vertex.cy}
+                r={vertex.isCurrent ? headRadius : dotRadius}
+                fill={vertex.isCurrent ? 'var(--git-graph-bg)' : vertex.color}
+                stroke={vertex.isCurrent ? vertex.color : undefined}
+                strokeWidth={vertex.isCurrent ? Math.min(2.5, dotRadius) : 0}
+            />
+        </g>
+    );
+});
+
+export default memo(function GraphSvg({
     layout, laneSpacing = DEFAULT_LANE_SPACING, selectedIndices, focusIndex, onSelect,
 }: GraphSvgProps) {
     const multiSelect = selectedIndices.size > 1;
@@ -34,52 +112,23 @@ export default function GraphSvg({
             height={layout.height}
             style={{ minWidth: layout.width }}
         >
-            {layout.paths.map((path, i) => (
-                <path
-                    key={`path-${i}`}
-                    className={`git-graph-line${path.dimmed ? ' git-graph-line-dimmed' : ''}`}
-                    d={path.d}
-                    fill="none"
-                    stroke={path.color}
-                    strokeWidth={strokeWidth}
-                    strokeDasharray={path.dashed ? '4 2' : undefined}
-                />
-            ))}
+            <GraphPaths paths={layout.paths} strokeWidth={strokeWidth} />
             {layout.vertices.map((v) => {
                 const isSelected = selectedIndices.has(v.id);
-                const dotClass = [
-                    'git-graph-vertex-dot',
-                    v.isCurrent ? 'current' : '',
-                    v.onCurrentBranch ? '' : 'dimmed',
-                    isSelected && !multiSelect ? 'active' : '',
-                    isSelected && multiSelect ? 'multi-active' : '',
-                    isSelected && multiSelect && focusIndex === v.id ? 'selection-focus' : '',
-                ].filter(Boolean).join(' ');
                 return (
-                <g key={v.id} onClick={(e) => onSelect(v.id, e)} className="git-graph-vertex">
-                    {v.isStash && !v.isCurrent && (
-                        <circle
-                            className={`git-graph-vertex-stash-ring${v.onCurrentBranch ? '' : ' dimmed'}`}
-                            cx={v.cx}
-                            cy={v.cy}
-                            r={stashRadius}
-                            fill="none"
-                            stroke={v.color}
-                            strokeWidth={1.5}
-                        />
-                    )}
-                    <circle
-                        className={dotClass}
-                        cx={v.cx}
-                        cy={v.cy}
-                        r={v.isCurrent ? headRadius : dotRadius}
-                        fill={v.isCurrent ? 'var(--git-graph-bg)' : v.color}
-                        stroke={v.isCurrent ? v.color : undefined}
-                        strokeWidth={v.isCurrent ? Math.min(2.5, dotRadius) : 0}
+                    <GraphVertexDot
+                        key={v.id}
+                        vertex={v}
+                        dotRadius={dotRadius}
+                        headRadius={headRadius}
+                        stashRadius={stashRadius}
+                        isSelected={isSelected}
+                        multiSelect={multiSelect}
+                        isSelectionFocus={isSelected && multiSelect && focusIndex === v.id}
+                        onSelect={onSelect}
                     />
-                </g>
                 );
             })}
         </svg>
     );
-}
+});

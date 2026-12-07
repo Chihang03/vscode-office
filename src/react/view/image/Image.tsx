@@ -46,7 +46,7 @@ export default function Image() {
         setCanPan(false);
     }, []);
     const browse = useCallback((direction: number) => {
-        if (!gallery.current || Date.now() - previousBrowseRef.current < 300) return;
+        if (!gallery.current || Date.now() - previousBrowseRef.current < 80) return;
         previousBrowseRef.current = Date.now();
         gallery.current.slideToIndex(gallery.current.getCurrentIndex() + direction);
     }, []);
@@ -60,9 +60,8 @@ export default function Image() {
                 needsConversion(image) || !!image.buffer?.length
             );
             setLoading(hasResolvable);
-            if (!info.images.length) {
+            if (!info.images.length || !hasResolvable) {
                 setResolvedImages([]);
-                setLoading(false);
             }
         }).emit('images');
     }, [resetView]);
@@ -78,20 +77,27 @@ export default function Image() {
             return;
         }
 
+        const hasResolvable = info.images.some((image: ImageSource) =>
+            needsConversion(image) || !!image.buffer?.length
+        );
+        if (!hasResolvable) {
+            return;
+        }
+
         (async () => {
-            const resolved: { original: string; thumbnail: string }[] = [];
-            for (const image of info.images) {
-                if (cancelled) return;
-                try {
-                    const src = await resolveImageSrc(image);
-                    if (src.startsWith('blob:')) {
-                        objectUrlsRef.current.push(src);
+            const resolved = await Promise.all(
+                info.images.map(async (image: ImageSource) => {
+                    try {
+                        const src = await resolveImageSrc(image);
+                        if (src.startsWith('blob:')) {
+                            objectUrlsRef.current.push(src);
+                        }
+                        return { original: src, thumbnail: src };
+                    } catch {
+                        return { original: image.src ?? '', thumbnail: image.src ?? '' };
                     }
-                    resolved.push({ original: src, thumbnail: src });
-                } catch {
-                    resolved.push({ original: image.src ?? '', thumbnail: image.src ?? '' });
-                }
-            }
+                })
+            );
             if (!cancelled) {
                 setResolvedImages(resolved);
                 setLoading(false);

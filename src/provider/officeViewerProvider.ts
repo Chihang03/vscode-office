@@ -1,15 +1,21 @@
-import { ReactApp } from '@/common/reactApp';
+import { basename, extname } from 'path';
+import { ReactApp, type InitialOfficeOpenPayload } from '@/common/reactApp';
 import { getFileSuffix } from '@/common/fileSuffix';
+import { isUriReadOnly } from '@/common/fileReadOnly';
 import * as vscode from 'vscode';
 import { Handler } from '../common/handler';
 import { Util } from '../common/util';
 import { handleImage, isImage } from './handlers/imageHanlder';
 import { handleSvg } from './handlers/svgHandler';
 import { handleAudio, isAudio } from './handlers/audioHandler';
-import { isVirtualUri, readUriText } from './handlers/officeContent';
+import { buildDocumentCacheId, isVirtualUri, readUriText } from './handlers/officeContent';
 import { handleCommonEvent } from './compress/commonHandler';
 import { TelemetryService } from '@/service/telemetryService';
-import { extensionResource, getExtensionResourceRoots, readExtensionText } from '@/common/extensionResource';
+import { extensionResource, getExtensionResourceRoots, readExtensionTextCached } from '@/common/extensionResource';
+
+const INITIAL_OPEN_ROUTES = new Set([
+	'excel', 'word', 'ppt', 'font', 'epub', 'icns', 'psd', 'xmind', 'parquet',
+]);
 
 /**
  * support view office files
@@ -46,7 +52,15 @@ export class OfficeViewerProvider implements vscode.CustomReadonlyEditorProvider
 		const suffix = getFileSuffix(uri.fsPath);
 		const isSvg = /\.svg$/i.test(suffix);
 		const audio = isAudio(suffix);
-		if (!audio) handleCommonEvent(uri, handler, isSvg ? { skipOpen: true } : undefined);
+		const readOnlyPromise = !audio && !isSvg && !isImage(suffix) && !isVirtualUri(uri)
+			? isUriReadOnly(uri)
+			: undefined;
+		if (!audio) {
+			handleCommonEvent(uri, handler, {
+				skipOpen: isSvg,
+				initialReadOnly: readOnlyPromise,
+			});
+		}
 		if (audio) {
 			route = 'audio';
 			handleAudio(handler, uri, webview, this.context);
@@ -113,12 +127,31 @@ export class OfficeViewerProvider implements vscode.CustomReadonlyEditorProvider
 		}
 		const fileType = suffix.startsWith('.') ? suffix.slice(1) : suffix;
 		TelemetryService.get()?.trackOfficeViewOpen(uri.fsPath, route, fileType);
-		if (route) return ReactApp.view(webview, { route });
+		if (route) {
+			if (INITIAL_OPEN_ROUTES.has(route) && !isVirtualUri(uri)) {
+				const fileUrl = webview.asWebviewUri(uri).toString();
+				return (readOnlyPromise ?? isUriReadOnly(uri)).then((readOnly) => {
+					const initialOpen: InitialOfficeOpenPayload = {
+						ext: extname(uri.fsPath),
+						path: fileUrl,
+						fileName: basename(uri.fsPath),
+						documentCacheId: buildDocumentCacheId(uri),
+						readOnly,
+					};
+					return ReactApp.view(webview, {
+						route,
+						initialOpen,
+						preloadFetchUrls: [fileUrl],
+					});
+				});
+			}
+			return ReactApp.view(webview, { route });
+		}
 	}
 
 	private async loadPdfViewer(webview: vscode.Webview) {
-		const html = await readExtensionText(this.context, 'resource', 'pdf', 'viewer.html');
-		webview.html = html.replace('{{baseUrl}}', this.getBaseUrl(webview, 'pdf'));
+		const html = await readExtensionTextCached(this.context, 'resource', 'pdf', 'viewer.html');
+		webview.html = html.replace('{{baseUrl}}', () => this.getBaseUrl(webview, 'pdf'));
 	}
 
 	private async loadWorkspaceHtml(webviewPanel: vscode.WebviewPanel, uri: vscode.Uri, folderPath: vscode.Uri) {

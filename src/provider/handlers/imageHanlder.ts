@@ -68,13 +68,21 @@ export function isImage(fileName: string) {
 }
 
 export function handleImage(handler: Handler, uri: vscode.Uri, webview: vscode.Webview) {
-    const sendImageList = async () => {
+    const loadImages = () => isVirtualUri(uri)
+        ? loadVirtualImage(uri)
+        : loadFolderImages(uri, webview);
+    // Warm up folder/image scan in parallel while the webview boots.
+    let warmupPromise: ReturnType<typeof loadImages> | null = loadImages();
+    warmupPromise.catch(() => { });
+
+    const sendImageList = async (allowWarmup: boolean) => {
         try {
-            const images = isVirtualUri(uri)
-                ? await loadVirtualImage(uri)
-                : await loadFolderImages(uri, webview);
+            const pending = allowWarmup && warmupPromise ? warmupPromise : loadImages();
+            warmupPromise = null;
+            const images = await pending;
             handler.emit('images', images);
         } catch (error) {
+            warmupPromise = null;
             handler.emit('images', {
                 images: [],
                 current: 0,
@@ -82,8 +90,8 @@ export function handleImage(handler: Handler, uri: vscode.Uri, webview: vscode.W
             });
         }
     };
-    handler.on('images', () => { void sendImageList(); });
-    handler.on('fileChange', () => { void sendImageList(); });
+    handler.on('images', () => { void sendImageList(true); });
+    handler.on('fileChange', () => { void sendImageList(false); });
     handler.on('slideTitle', (title: string) => {
         handler.panel.title = title;
     });

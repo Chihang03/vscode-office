@@ -53,7 +53,7 @@ export class GitHistoryScmViewProvider implements vscode.WebviewViewProvider {
         );
         router.bind();
 
-        await this.repoDiscovery.discover();
+        await this.repoDiscovery.ensureDiscovered();
         const gitHistoryInit = buildGitHistoryInitPayload(this.context, this.repoDiscovery, {});
         if (gitHistoryInit.initialRepo) {
             router.warmupRepository(gitHistoryInit.initialRepo);

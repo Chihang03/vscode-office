@@ -1,6 +1,5 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import type { MouseEvent, ReactNode, CSSProperties } from 'react';
-import { Typography } from 'antd';
 import { $t } from '../../../i18n/i18nConfig';
 import type { GitCommit, GitCommitRemote } from '../types';
 import type { GraphConfig } from '../graph/layoutEngine';
@@ -18,10 +17,7 @@ import { getVertexColour } from '../util/graphColours';
 import GraphSvg from './GraphSvg';
 import { BranchRefIcon, StashRefIcon, TagRefIcon } from './RefIcons';
 
-const { Text } = Typography;
-
 const UNCOMMITTED = '*';
-
 
 export type RefContextType = 'head' | 'tag' | 'remote' | 'stash';
 
@@ -38,6 +34,7 @@ interface CommitTableProps {
     fileHistoryMode?: boolean;
     dimOffCurrentBranch?: boolean;
     onSelect: (index: number, event?: MouseEvent) => void;
+    onHoverCommit?: (index: number) => void;
     onRowContextMenu: (event: MouseEvent, commit: GitCommit, index: number) => void;
     onRefContextMenu: (
         event: MouseEvent,
@@ -103,7 +100,7 @@ function RefLabel({
     );
 }
 
-function RefTags({
+const RefTags = memo(function RefTags({
     commit,
     branchHead,
     commitHead,
@@ -114,6 +111,15 @@ function RefTags({
     commitHead: string | null;
     onRefContextMenu: CommitTableProps['onRefContextMenu'];
 }) {
+    if (
+        commit.heads.length === 0
+        && commit.tags.length === 0
+        && commit.remotes.length === 0
+        && !commit.stash
+    ) {
+        return null;
+    }
+
     const tags: ReactNode[] = [];
     const activeBranches: ReactNode[] = [];
     const inactiveBranches: ReactNode[] = [];
@@ -191,7 +197,7 @@ function RefTags({
         );
     }
     return <>{tags}</>;
-}
+});
 
 function CommitHeadDot({
     branchHead,
@@ -212,10 +218,128 @@ function CommitHeadDot({
     return <span className="git-graph-commit-head-dot" title={title} />;
 }
 
-export default function CommitTable({
+interface CommitRowProps {
+    commit: GitCommit;
+    index: number;
+    branchHead: string | null;
+    commitHead: string | null;
+    isSelected: boolean;
+    multiSelect: boolean;
+    isSelectionFocus: boolean;
+    isFindMatch: boolean;
+    dimOffCurrentBranch: boolean;
+    rowHeight: number;
+    colorIndex: number;
+    vertexColor: string;
+    formattedDate: string;
+    density: GitHistoryDensity;
+    inlineMeta: boolean;
+    onSelect: (index: number, event?: MouseEvent) => void;
+    onHoverCommit?: (index: number) => void;
+    onRowContextMenu: (event: MouseEvent, commit: GitCommit, index: number) => void;
+    onRefContextMenu: CommitTableProps['onRefContextMenu'];
+}
+
+const CommitRow = memo(function CommitRow({
+    commit,
+    index,
+    branchHead,
+    commitHead,
+    isSelected,
+    multiSelect,
+    isSelectionFocus,
+    isFindMatch,
+    dimOffCurrentBranch,
+    rowHeight,
+    colorIndex,
+    vertexColor,
+    formattedDate,
+    density,
+    inlineMeta,
+    onSelect,
+    onHoverCommit,
+    onRowContextMenu,
+    onRefContextMenu,
+}: CommitRowProps) {
+    const rowClass = [
+        'git-graph-row',
+        isSelected && multiSelect ? 'multi-selected' : '',
+        isSelected && !multiSelect ? 'selected' : '',
+        isSelectionFocus ? 'selection-focus' : '',
+        isFindMatch ? 'find-match' : '',
+        commitHead !== null && commit.hash === commitHead ? 'current-head' : '',
+        commit.hash === UNCOMMITTED ? 'uncommitted' : '',
+        commit.onCurrentBranch === false && dimOffCurrentBranch ? 'off-current-branch' : '',
+    ].filter(Boolean).join(' ');
+
+    const rowStyle = useMemo(
+        () => ({
+            height: rowHeight,
+            '--git-graph-color': vertexColor,
+        }) as CSSProperties,
+        [rowHeight, vertexColor],
+    );
+
+    return (
+        <div
+            data-commit-index={index}
+            data-color={colorIndex}
+            className={rowClass}
+            style={rowStyle}
+            onMouseDown={(e) => {
+                if (e.shiftKey || e.metaKey || e.ctrlKey) {
+                    e.preventDefault();
+                }
+            }}
+            onMouseEnter={onHoverCommit ? () => onHoverCommit(index) : undefined}
+            onClick={(e) => onSelect(index, e)}
+            onContextMenu={(e) => onRowContextMenu(e, commit, index)}
+        >
+            <span className="col-desc">
+                <CommitHeadDot
+                    branchHead={branchHead}
+                    commitHead={commitHead}
+                    commitHash={commit.hash}
+                />
+                <RefTags
+                    commit={commit}
+                    branchHead={branchHead}
+                    commitHead={commitHead}
+                    onRefContextMenu={onRefContextMenu}
+                />
+                <span
+                    className={`git-graph-ellipsis git-graph-message${commit.hash === UNCOMMITTED ? ' git-graph-message-uncommitted' : ''}`}
+                >
+                    {commit.message}
+                </span>
+                {inlineMeta && commit.hash !== UNCOMMITTED && (
+                    <span
+                        className="git-graph-row-meta"
+                        title={`${commit.author} \u00b7 ${formattedDate}`}
+                    >
+                        {density === 'compact'
+                            ? formattedDate
+                            : `${commit.author} \u00b7 ${formattedDate}`}
+                    </span>
+                )}
+            </span>
+            <span className="col-date">
+                <span className="git-graph-ellipsis git-graph-muted">{formattedDate}</span>
+            </span>
+            <span className="col-author">
+                <span className="git-graph-ellipsis git-graph-muted">{commit.author}</span>
+            </span>
+            <span className="col-hash">
+                <code className="git-graph-hash">{abbrevHash(commit.hash)}</code>
+            </span>
+        </div>
+    );
+});
+
+export default memo(function CommitTable({
     commits, branchHead, commitHead, selectedIndices, focusIndex, findMatchIndex, rowHeight, graphConfig,
     density = 'wide', fileHistoryMode = false, dimOffCurrentBranch = false,
-    onSelect, onRowContextMenu, onRefContextMenu,
+    onSelect, onHoverCommit, onRowContextMenu, onRefContextMenu,
 }: CommitTableProps) {
     const multiSelect = selectedIndices.size > 1;
     const [renderTime] = useState(() => Date.now());
@@ -280,73 +404,33 @@ export default function CommitTable({
                 <div className="git-graph-table-body">
                     {commits.map((commit, index) => {
                         const isSelected = selectedIndices.has(index);
-                        const rowClass = [
-                            'git-graph-row',
-                            isSelected && multiSelect ? 'multi-selected' : '',
-                            isSelected && !multiSelect ? 'selected' : '',
-                            isSelected && multiSelect && focusIndex === index ? 'selection-focus' : '',
-                            findMatchIndex === index ? 'find-match' : '',
-                            commitHead !== null && commit.hash === commitHead ? 'current-head' : '',
-                            commit.hash === UNCOMMITTED ? 'uncommitted' : '',
-                            commit.onCurrentBranch === false && dimOffCurrentBranch ? 'off-current-branch' : '',
-                        ].filter(Boolean).join(' ');
-                        const rowStyle = {
-                            height: rowHeight,
-                            '--git-graph-color': getVertexColour(layout.vertexColors, graphConfig.colours, index),
-                        } as CSSProperties;
                         return (
-                        <div
-                            key={commit.hash + index}
-                            data-commit-index={index}
-                            data-color={layout.vertexColors[index] ?? 0}
-                            className={rowClass}
-                            style={rowStyle}
-                            onMouseDown={(e) => {
-                                if (e.shiftKey || e.metaKey || e.ctrlKey) {
-                                    e.preventDefault();
-                                }
-                            }}
-                            onClick={(e) => onSelect(index, e)}
-                            onContextMenu={(e) => onRowContextMenu(e, commit, index)}
-                        >
-                            <span className="col-desc">
-                                <CommitHeadDot
-                                    branchHead={branchHead}
-                                    commitHead={commitHead}
-                                    commitHash={commit.hash}
-                                />
-                                <RefTags
-                                    commit={commit}
-                                    branchHead={branchHead}
-                                    commitHead={commitHead}
-                                    onRefContextMenu={onRefContextMenu}
-                                />
-                                <Text ellipsis className={`git-graph-message${commit.hash === UNCOMMITTED ? ' git-graph-message-uncommitted' : ''}`}>{commit.message}</Text>
-                                {inlineMeta && commit.hash !== UNCOMMITTED && (
-                                    <span
-                                        className="git-graph-row-meta"
-                                        title={`${commit.author} \u00b7 ${formattedDates[index]}`}
-                                    >
-                                        {density === 'compact'
-                                            ? formattedDates[index]
-                                            : `${commit.author} \u00b7 ${formattedDates[index]}`}
-                                    </span>
-                                )}
-                            </span>
-                            <span className="col-date">
-                                <Text ellipsis className="git-graph-muted">{formattedDates[index]}</Text>
-                            </span>
-                            <span className="col-author">
-                                <Text ellipsis className="git-graph-muted">{commit.author}</Text>
-                            </span>
-                            <span className="col-hash">
-                                <code className="git-graph-hash">{abbrevHash(commit.hash)}</code>
-                            </span>
-                        </div>
+                            <CommitRow
+                                key={commit.hash + index}
+                                commit={commit}
+                                index={index}
+                                branchHead={branchHead}
+                                commitHead={commitHead}
+                                isSelected={isSelected}
+                                multiSelect={multiSelect}
+                                isSelectionFocus={isSelected && multiSelect && focusIndex === index}
+                                isFindMatch={findMatchIndex === index}
+                                dimOffCurrentBranch={dimOffCurrentBranch}
+                                rowHeight={rowHeight}
+                                colorIndex={layout.vertexColors[index] ?? 0}
+                                vertexColor={getVertexColour(layout.vertexColors, graphConfig.colours, index)}
+                                formattedDate={formattedDates[index]}
+                                density={density}
+                                inlineMeta={inlineMeta}
+                                onSelect={onSelect}
+                                onHoverCommit={onHoverCommit}
+                                onRowContextMenu={onRowContextMenu}
+                                onRefContextMenu={onRefContextMenu}
+                            />
                         );
                     })}
                 </div>
             </div>
         </div>
     );
-}
+});

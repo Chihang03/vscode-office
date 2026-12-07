@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { getFileIconUrl, getFolderIconUrl } from './fileIcon';
+import { useState } from 'react';
+import { getFileIconUrl, getFolderIconUrl, useIconMapsReady } from './fileIcon';
 
 interface FileTypeIconProps {
     name?: string;
@@ -9,10 +9,8 @@ interface FileTypeIconProps {
 
 export function FileTypeIcon({ name, isDirectory, className }: FileTypeIconProps) {
     const [failed, setFailed] = useState(false);
-    const iconUrl = useMemo(() => {
-        if (!name) return null;
-        return isDirectory ? getFolderIconUrl(name) : getFileIconUrl(name);
-    }, [name, isDirectory]);
+    useIconMapsReady();
+    const iconUrl = !name ? null : isDirectory ? getFolderIconUrl(name) : getFileIconUrl(name);
 
     if (!iconUrl || failed) {
         const codicon = isDirectory ? 'folder' : 'file';

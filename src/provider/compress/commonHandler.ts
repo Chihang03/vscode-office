@@ -31,13 +31,26 @@ function setDirty(handler: Handler, uri: Uri, dirty: boolean) {
     }
 }
 
-export function handleCommonEvent(uri: Uri, handler: Handler, options?: { skipOpen?: boolean }) {
+export function handleCommonEvent(
+    uri: Uri,
+    handler: Handler,
+    options?: { skipOpen?: boolean; initialReadOnly?: Promise<boolean> },
+) {
     let readOnly = false;
+    let readOnlyResolved = false;
+    const ensureReadOnly = async () => {
+        if (!readOnlyResolved) {
+            readOnly = options?.initialReadOnly ? await options.initialReadOnly : await isUriReadOnly(uri);
+            readOnlyResolved = true;
+        }
+        return readOnly;
+    };
     const send = async () => {
         if (shouldSkipFileChange(uri)) {
             return;
         }
         readOnly = await isUriReadOnly(uri);
+        readOnlyResolved = true;
         if (isVirtualUri(uri)) {
             void emitVirtualOfficeOpen(handler, uri);
             return;
@@ -58,7 +71,7 @@ export function handleCommonEvent(uri: Uri, handler: Handler, options?: { skipOp
         })
         .on("save", async (content) => {
             const res = Array.isArray(content) ? new Uint8Array(content) : new TextEncoder().encode(content)
-            if (readOnly) {
+            if (await ensureReadOnly()) {
                 handler.emit('saveAs', { content: [...res] });
                 return;
             }

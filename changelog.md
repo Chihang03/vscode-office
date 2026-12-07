@@ -1,3 +1,26 @@
+# 0.1.22 2026-12-07
+
+- 全链路点击响应速度深度优化（覆盖文件打开、Git 历史、压缩包、图片、音频、PPT、Markdown、PDF 与 Draw.io）：
+  - **Webview 启动与资源拆包优化**：
+    - 移除每次打开 Webview 时内联到 HTML 属性中的约 418KB 文件图标映射与未使用的配置对象，改为构建期生成 `out/webview/icon-maps.json` 并仅对压缩包与 Git 历史路由按需预加载与缓存（初始 HTML 体积从约 420KB 降至约 0.6KB）。
+    - 在扩展宿主内存缓存静态 HTML 模板（React 外壳、Markdown、PDF、Draw.io）与 Vite manifest，按目标路由在 `<head>` 自动注入 `<link rel="modulepreload">` 与样式表，消除首屏串行加载瀑布。
+    - `src/react/main.tsx` 将 `GitHistory` 与 `antd` 主题壳层改为按路由懒加载（音频、图片等非 antd 视图不再加载 `antd` 与 Git 历史代码；入口 `index.css` 从 92KB 降至 0.49KB，入口 `index.js` 从 620KB 降至 358KB）。
+    - `heic2any` 与 `utif` 改为在真正需要转换 HEIC/TIFF 时动态加载，图片预览主包 `Image.js` 从 1.4MB 降至 65.6KB。
+    - 扩展激活时并行初始化国际化与图标索引（`Promise.all`）。
+  - **消除文档打开与目录切换 IPC 往返**：
+    - 本地文件（Excel/CSV/TSV/Word/PPT/Font/Epub/ICNS/PSD/XMind/Parquet）打开时直接随初始配置下发 `initialOpen` 并注入 `<link rel="preload" as="fetch">`，前端模块加载即开始预取文件内容，免去 `init -> open` 往返等待。
+    - 图片目录扫描、SVG 文本读取、Zip 压缩包解析与 Markdown 阅读器设置在 Webview 启动期间同步预热；Zip 点击目录改为 Webview 本地 0ms 直切（不再往返扩展宿主），解压点击文件改为异步 I/O，列表行组件 `React.memo` 化。
+  - **Git 历史打开与提交点击全面提速**：
+    - 仓库发现（`RepoDiscovery`）改为异步并行扫描、并发去重并缓存结果；点击 Git 历史按钮时已存在面板立即同步 `reveal`，不再在单次点击中重复执行 3 次同步文件系统与 `git rev-parse` 扫描。
+    - 点击提交详情由 3 次独立 `git` 子进程（`show --quiet` + `diff --name-status` + `diff --numstat`）合并为单次 `git show -m --first-parent --root --raw --numstat -M`，并在前后端加入 200 条不可变提交 LRU 缓存、并发去重、竞态丢弃与 40ms 悬停预取（命中缓存即在点击帧 0ms 弹出详情）。
+    - `loadRepository` 将 `getLog`、未提交变更统计、当前分支祖先判定与推送配置查询并行化；只读查询不再反复静音/恢复文件监听。
+    - 提交列表移除每行 3 个 antd `Typography.Text`（300 行共 900 个组件），改为原生 CSS 省略号并对 `CommitTable`、`CommitRow`、`GraphSvg`（拆分静态路径 `GraphPaths` 与圆点 `GraphVertexDot`）做 `React.memo` 隔离；状态持久化改为 150ms 防抖，开发日志导出弹窗改为打开时按需挂载。
+  - **音频、图片与 PPT 交互去阻塞**：
+    - 音频预览暂停时停止后台 `requestAnimationFrame` 循环（消除空闲时每秒 12.5 次的整树重绘）。
+    - 常规本地图片（PNG/JPG/WebP/GIF 等）跳过多余异步转换流程，快速翻页节流由 300ms 降至 80ms。
+    - PowerPoint 缩略图生成改为分片让出主线程并保留用户已点击切换的当前页，避免生成期间点击卡顿或被重置回首页。
+- 新增 `test/git/commit-details-perf.test.cjs` 单元测试，验证单进程提交详情在常规/合并/重命名/初始提交下的数据一致性、并发去重与 LRU 缓存命中。
+
 # 0.1.21 2026-12-03
 
 - 更新 README（英文／简体／繁体）：介绍中的格式列表补充 Draw.io（`.drawio`、`.dio`、`.drawio.svg`、`.drawio.png`）、音频（`.wav`、`.mp3`、`.flac` 等）及 `.tsv`。

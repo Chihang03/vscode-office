@@ -21,9 +21,11 @@ import { IconService } from './service/icon/iconService';
 
 export async function activate(context: vscode.ExtensionContext) {
 	setExtensionHostContext();
-	await Global.init(context);
+	await Promise.all([
+		Global.init(context),
+		IconService.getInstance().init(context),
+	]);
 	TelemetryService.init(context);
-	await IconService.getInstance().init(context);
 	FileUtil.init(context);
 	registerDiagrams(context);
 	ReactApp.init(context);

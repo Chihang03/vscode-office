@@ -108,8 +108,8 @@ export class GitHistoryPanel {
         const key = getPanelKey(panelContext.fileUri);
         const existing = GitHistoryPanel.panelMap.get(key);
         if (existing) {
-            await repoDiscovery.discover();
             existing.panel.reveal(existing.panel.viewColumn ?? vscode.ViewColumn.One, true);
+            await repoDiscovery.ensureDiscovered();
             const preferredRepo = resolvePreferredRepo(panelContext, repoDiscovery);
             if (preferredRepo) {
                 existing.handler.emit('openRepo', {
@@ -208,7 +208,7 @@ export class GitHistoryPanel {
         );
         router.bind();
 
-        await repoDiscovery.discover();
+        await repoDiscovery.ensureDiscovered();
         const gitHistoryInit = buildGitHistoryInitPayload(
             context,
             repoDiscovery,

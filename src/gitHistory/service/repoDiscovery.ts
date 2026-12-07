@@ -35,9 +35,18 @@ async function getGitApi(): Promise<GitApi | null> {
     return extension.exports?.getAPI(1) ?? null;
 }
 
+async function pathExists(target: string): Promise<boolean> {
+    try {
+        await fs.promises.access(target);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 async function isGitRepo(dir: string, executor: GitExecutor): Promise<string | null> {
     const gitDir = path.join(dir, '.git');
-    if (!fs.existsSync(gitDir)) {
+    if (!await pathExists(gitDir)) {
         return null;
     }
     return executor.repoRoot(dir);
@@ -49,34 +58,38 @@ async function searchReposInFolder(
     maxDepth: number,
     depth = 0,
 ): Promise<string[]> {
-    const repos: string[] = [];
     const root = await isGitRepo(folder, executor);
     if (root) {
-        repos.push(root);
-        return repos;
+        return [root];
     }
     if (depth >= maxDepth) {
-        return repos;
+        return [];
     }
 
     let entries: fs.Dirent[];
     try {
-        entries = fs.readdirSync(folder, { withFileTypes: true });
+        entries = await fs.promises.readdir(folder, { withFileTypes: true });
     } catch {
-        return repos;
+        return [];
     }
 
-    for (const entry of entries) {
-        if (!entry.isDirectory()) {
-            continue;
-        }
-        if (entry.name === 'node_modules' || entry.name === '.git') {
-            continue;
-        }
-        const subPath = path.join(folder, entry.name);
-        const subRepos = await searchReposInFolder(subPath, executor, maxDepth, depth + 1);
+    const subDirs = entries
+        .filter((entry) => entry.isDirectory() && entry.name !== 'node_modules' && entry.name !== '.git')
+        .map((entry) => path.join(folder, entry.name));
+
+    if (subDirs.length === 0) {
+        return [];
+    }
+
+    const nested = await Promise.all(
+        subDirs.map((subPath) => searchReposInFolder(subPath, executor, maxDepth, depth + 1)),
+    );
+    const seen = new Set<string>();
+    const repos: string[] = [];
+    for (const subRepos of nested) {
         for (const repo of subRepos) {
-            if (!repos.includes(repo)) {
+            if (!seen.has(repo)) {
+                seen.add(repo);
                 repos.push(repo);
             }
         }
@@ -93,6 +106,8 @@ function addRepo(found: Map<string, string>, repoPath: string): void {
 
 export class RepoDiscovery {
     private repos: string[] = [];
+    private discovered = false;
+    private inFlightDiscover: Promise<string[]> | null = null;
     private readonly reposChangedListeners: Array<(repos: string[]) => void> = [];
 
     constructor(private readonly executor: GitExecutor) { }
@@ -135,9 +150,43 @@ export class RepoDiscovery {
         return repos;
     }
 
-    async discover(): Promise<string[]> {
+    hasDiscovered(): boolean {
+        return this.discovered;
+    }
+
+    ensureDiscovered(): Promise<string[]> {
+        if (this.discovered) {
+            return Promise.resolve(this.getRepos());
+        }
+        return this.discover();
+    }
+
+    discover(): Promise<string[]> {
+        if (this.inFlightDiscover) {
+            return this.inFlightDiscover;
+        }
+        const pending = this.runDiscover().finally(() => {
+            if (this.inFlightDiscover === pending) {
+                this.inFlightDiscover = null;
+            }
+        });
+        this.inFlightDiscover = pending;
+        return pending;
+    }
+
+    private async runDiscover(): Promise<string[]> {
         const found = new Map<string, string>();
-        const gitApi = await getGitApi();
+        const folders = vscode.workspace.workspaceFolders ?? [];
+        const [gitApi, folderResults] = await Promise.all([
+            getGitApi(),
+            Promise.all(
+                folders.map((folder) => searchReposInFolder(
+                    folder.uri.fsPath,
+                    this.executor,
+                    DEFAULT_MAX_DEPTH,
+                )),
+            ),
+        ]);
         if (gitApi) {
             for (const repository of gitApi.repositories) {
                 if (repository.rootUri.scheme === 'file') {
@@ -145,21 +194,15 @@ export class RepoDiscovery {
                 }
             }
         }
-
-        const folders = vscode.workspace.workspaceFolders ?? [];
-        for (const folder of folders) {
-            const repos = await searchReposInFolder(
-                folder.uri.fsPath,
-                this.executor,
-                DEFAULT_MAX_DEPTH,
-            );
+        for (const repos of folderResults) {
             for (const repo of repos) {
                 addRepo(found, repo);
             }
         }
 
         this.repos = [...found.values()].sort();
-        return this.repos;
+        this.discovered = true;
+        return this.getRepos();
     }
 
     getRepos(): string[] {
